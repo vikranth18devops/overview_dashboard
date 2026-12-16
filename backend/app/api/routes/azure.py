@@ -1,0 +1,635 @@
+from datetime import datetime, timezone
+from typing import Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.azure.client import AzureClientFactory
+from app.core.database import get_db
+from app.core.mock_state import is_mock_data_enabled
+from app.core.scope_filter import get_disabled_scope, is_resource_enabled
+from app.core.security import (
+    ADMIN_ROLES,
+    WRITE_ROLES,
+    CurrentUser,
+    encrypt_secret,
+    get_current_user,
+    parse_uuid,
+    record_audit_log,
+    require_roles,
+)
+from app.models.entities import (
+    AzureConnection,
+    AzureResource,
+    ResourceConfiguration,
+    ResourceGroup,
+    Subscription,
+    Tenant,
+)
+from app.schemas.common import AzureConnectionCreate, AzureConnectionOut
+
+router = APIRouter(prefix="/azure", tags=["Azure Integration"])
+
+
+def _to_connection_out(conn: AzureConnection) -> AzureConnectionOut:
+    return AzureConnectionOut(
+        id=conn.id,
+        name=conn.name,
+        auth_method=conn.auth_method,
+        azure_tenant_id=conn.azure_tenant_id,
+        client_id=conn.client_id,
+        has_secret=bool(conn.encrypted_client_secret),
+        status=conn.status,
+        last_validated_at=conn.last_validated_at,
+        last_error=conn.last_error,
+        permissions_scope=conn.permissions_scope or [],
+        is_demo=conn.is_demo,
+    )
+
+
+@router.get("/tenants")
+def list_tenants(
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    tenants = db.query(Tenant).filter(Tenant.is_active.is_(True)).order_by(Tenant.created_at.asc()).all()
+    return {
+        "items": [
+            {
+                "id": str(t.id),
+                "azure_tenant_id": t.azure_tenant_id,
+                "name": t.name,
+                "domain": t.domain,
+                "is_demo": t.is_demo,
+            }
+            for t in tenants
+        ]
+    }
+
+
+@router.get("/connections")
+def list_connections(
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    q = db.query(AzureConnection).filter(AzureConnection.tenant_id == tid, AzureConnection.is_deleted.is_(False))
+    if not is_mock_data_enabled(db, tid):
+        q = q.filter(AzureConnection.is_demo.is_(False))
+    conns = q.order_by(AzureConnection.created_at.desc()).all()
+    return {"items": [_to_connection_out(c).model_dump() for c in conns]}
+
+
+@router.post("/connections", status_code=status.HTTP_201_CREATED)
+def create_connection(
+    payload: AzureConnectionCreate,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_roles(ADMIN_ROLES)),
+):
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    if payload.auth_method in ("service_principal", "entra_id") and (not payload.client_id or not payload.client_secret):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="client_id and client_secret are required for Service Principal / Entra ID connections.",
+        )
+
+    is_demo = payload.auth_method == "demo"
+    conn = AzureConnection(
+        tenant_id=tid,
+        name=payload.name,
+        auth_method=payload.auth_method,
+        azure_tenant_id=payload.azure_tenant_id,
+        client_id=payload.client_id,
+        encrypted_client_secret=encrypt_secret(payload.client_secret),
+        status="demo" if is_demo else "pending_validation",
+        permissions_scope=["Demo Simulation"] if is_demo else ["Reader"],
+        is_demo=is_demo,
+    )
+    db.add(conn)
+    db.flush()
+
+    # Validate live Azure connectivity immediately when not demo
+    if not is_demo:
+        try:
+            validation = AzureClientFactory.validate_connection(conn)
+            conn.status = "connected"
+            conn.last_validated_at = datetime.now(timezone.utc)
+            conn.last_error = None
+            conn.permissions_scope = validation["permissions_scope"]
+            for s in validation["subscriptions"]:
+                existing_sub = (
+                    db.query(Subscription)
+                    .filter(Subscription.tenant_id == tid, Subscription.subscription_id == s["subscription_id"])
+                    .first()
+                )
+                if not existing_sub:
+                    db.add(
+                        Subscription(
+                            tenant_id=tid,
+                            connection_id=conn.id,
+                            subscription_id=s["subscription_id"],
+                            display_name=s["display_name"],
+                            azure_tenant_id=s["tenant_id"],
+                            state=s["state"],
+                            spending_limit=s.get("spending_limit"),
+                            tags=s.get("tags", {}),
+                            is_demo=False,
+                        )
+                    )
+        except Exception as exc:
+            conn.status = "error"
+            conn.last_error = str(exc)
+
+    record_audit_log(
+        db,
+        tenant_id=tid,
+        actor_email=user.email,
+        actor_role=user.role.value,
+        action="azure_connection.created",
+        entity_type="AzureConnection",
+        entity_id=str(conn.id),
+        details={"name": conn.name, "auth_method": conn.auth_method, "status": conn.status},
+    )
+    db.commit()
+    db.refresh(conn)
+    return _to_connection_out(conn).model_dump()
+
+
+@router.post("/connections/{connection_id}/test")
+@router.post("/connections/{connection_id}/reconnect")
+def test_connection(
+    connection_id: UUID,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_roles(ADMIN_ROLES)),
+):
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    conn = (
+        db.query(AzureConnection)
+        .filter(AzureConnection.id == connection_id, AzureConnection.tenant_id == tid, AzureConnection.is_deleted.is_(False))
+        .first()
+    )
+    if not conn:
+        raise HTTPException(status_code=404, detail="Azure connection not found")
+
+    if conn.is_demo or conn.auth_method == "demo":
+        conn.status = "demo"
+        conn.last_validated_at = datetime.now(timezone.utc)
+        conn.last_error = None
+        db.commit()
+        return {"status": "demo", "message": "Demo Mode simulation connection is healthy.", "connection": _to_connection_out(conn).model_dump()}
+
+    try:
+        validation = AzureClientFactory.validate_connection(conn)
+        conn.status = "connected"
+        conn.last_validated_at = datetime.now(timezone.utc)
+        conn.last_error = None
+        conn.permissions_scope = validation["permissions_scope"]
+        for s in validation["subscriptions"]:
+            existing_sub = (
+                db.query(Subscription)
+                .filter(Subscription.tenant_id == tid, Subscription.subscription_id == s["subscription_id"])
+                .first()
+            )
+            if not existing_sub:
+                db.add(
+                    Subscription(
+                        tenant_id=tid,
+                        connection_id=conn.id,
+                        subscription_id=s["subscription_id"],
+                        display_name=s["display_name"],
+                        azure_tenant_id=s["tenant_id"],
+                        state=s["state"],
+                        spending_limit=s.get("spending_limit"),
+                        tags=s.get("tags", {}),
+                        is_demo=False,
+                    )
+                )
+        db.commit()
+        return {"status": "connected", "subscriptions_discovered": len(validation["subscriptions"]), "connection": _to_connection_out(conn).model_dump()}
+    except Exception as exc:
+        conn.status = "error"
+        conn.last_error = str(exc)
+        db.commit()
+        return {"status": "error", "error": str(exc), "connection": _to_connection_out(conn).model_dump()}
+
+
+@router.delete("/connections/{connection_id}")
+def delete_connection(
+    connection_id: UUID,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_roles(ADMIN_ROLES)),
+):
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    conn = db.query(AzureConnection).filter(AzureConnection.id == connection_id, AzureConnection.tenant_id == tid).first()
+    if not conn:
+        raise HTTPException(status_code=404, detail="Azure connection not found")
+    conn.is_deleted = True
+    record_audit_log(
+        db,
+        tenant_id=tid,
+        actor_email=user.email,
+        actor_role=user.role.value,
+        action="azure_connection.deleted",
+        entity_type="AzureConnection",
+        entity_id=str(conn.id),
+    )
+    db.commit()
+    return {"deleted": True}
+
+
+class ToggleEnabledRequest(BaseModel):
+    is_enabled: bool
+
+
+@router.get("/subscriptions")
+def list_subscriptions(
+    search: Optional[str] = Query(default=None),
+    include_demo: bool = Query(default=True),
+    enabled_only: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    q = db.query(Subscription).filter(Subscription.tenant_id == tid)
+    if not include_demo or not is_mock_data_enabled(db, tid):
+        q = q.filter(Subscription.is_demo.is_(False))
+    if enabled_only:
+        q = q.filter(Subscription.is_enabled.is_(True))
+    subs = q.order_by(Subscription.display_name.asc()).all()
+    if search:
+        s_low = search.lower()
+        subs = [s for s in subs if s_low in s.display_name.lower() or s_low in s.subscription_id.lower()]
+    return {
+        "items": [
+            {
+                "id": str(s.id),
+                "subscription_id": s.subscription_id,
+                "display_name": s.display_name,
+                "azure_tenant_id": s.azure_tenant_id,
+                "state": s.state,
+                "is_enabled": s.is_enabled,
+                "spending_limit": s.spending_limit,
+                "tags": s.tags,
+                "is_demo": s.is_demo,
+            }
+            for s in subs
+        ]
+    }
+
+
+@router.put("/subscriptions/{sub_row_id}/toggle")
+def toggle_subscription(
+    sub_row_id: UUID,
+    payload: ToggleEnabledRequest,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_roles(WRITE_ROLES)),
+):
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    sub = db.query(Subscription).filter(Subscription.id == sub_row_id, Subscription.tenant_id == tid).first()
+    if not sub:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+    sub.is_enabled = payload.is_enabled
+    record_audit_log(
+        db,
+        tenant_id=tid,
+        actor_email=user.email,
+        actor_role=user.role.value,
+        action="subscription.toggled",
+        entity_type="Subscription",
+        entity_id=str(sub.id),
+        details={"subscription_id": sub.subscription_id, "is_enabled": sub.is_enabled},
+    )
+    db.commit()
+    return {"id": str(sub.id), "subscription_id": sub.subscription_id, "is_enabled": sub.is_enabled}
+
+
+@router.get("/resource-groups")
+def list_resource_groups(
+    subscription_ids: Optional[str] = Query(default=None, description="Comma-separated Azure subscription IDs"),
+    search: Optional[str] = Query(default=None),
+    refresh_live: bool = Query(default=False),
+    enabled_only: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    sub_list = [s.strip() for s in subscription_ids.split(",") if s.strip()] if subscription_ids else []
+
+    if refresh_live and sub_list:
+        live_conn = (
+            db.query(AzureConnection)
+            .filter(
+                AzureConnection.tenant_id == tid,
+                AzureConnection.is_deleted.is_(False),
+                AzureConnection.is_demo.is_(False),
+                AzureConnection.status == "connected",
+            )
+            .first()
+        )
+        if live_conn:
+            for sub_id in sub_list:
+                sub_row = db.query(Subscription).filter(Subscription.tenant_id == tid, Subscription.subscription_id == sub_id).first()
+                if not sub_row:
+                    continue
+                for rg in AzureClientFactory.list_resource_groups(live_conn, sub_id):
+                    exists = (
+                        db.query(ResourceGroup)
+                        .filter(
+                            ResourceGroup.tenant_id == tid,
+                            ResourceGroup.azure_subscription_id == sub_id,
+                            ResourceGroup.name == rg["name"],
+                        )
+                        .first()
+                    )
+                    if not exists:
+                        db.add(
+                            ResourceGroup(
+                                tenant_id=tid,
+                                subscription_id_fk=sub_row.id,
+                                azure_subscription_id=sub_id,
+                                name=rg["name"],
+                                azure_id=rg["azure_id"],
+                                location=rg["location"],
+                                resource_count=rg.get("resource_count", 0),
+                                tags=rg.get("tags", {}),
+                                is_demo=False,
+                            )
+                        )
+            db.commit()
+
+    q = db.query(ResourceGroup).filter(ResourceGroup.tenant_id == tid)
+    if not is_mock_data_enabled(db, tid):
+        q = q.filter(ResourceGroup.is_demo.is_(False))
+    if enabled_only:
+        disabled_subs, _ = get_disabled_scope(db, tid)
+        q = q.filter(ResourceGroup.is_enabled.is_(True))
+    if sub_list:
+        q = q.filter(ResourceGroup.azure_subscription_id.in_(sub_list))
+    groups = q.order_by(ResourceGroup.name.asc()).all()
+    if enabled_only:
+        groups = [g for g in groups if g.azure_subscription_id.lower() not in disabled_subs]
+    if search:
+        s_low = search.lower()
+        groups = [g for g in groups if s_low in g.name.lower() or s_low in g.location.lower()]
+
+    return {
+        "items": [
+            {
+                "id": str(g.id),
+                "azure_subscription_id": g.azure_subscription_id,
+                "name": g.name,
+                "azure_id": g.azure_id,
+                "location": g.location,
+                "resource_count": g.resource_count,
+                "is_enabled": g.is_enabled,
+                "tags": g.tags,
+                "is_demo": g.is_demo,
+            }
+            for g in groups
+        ]
+    }
+
+
+@router.put("/resource-groups/{rg_id}/toggle")
+def toggle_resource_group(
+    rg_id: UUID,
+    payload: ToggleEnabledRequest,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_roles(WRITE_ROLES)),
+):
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    rg = db.query(ResourceGroup).filter(ResourceGroup.id == rg_id, ResourceGroup.tenant_id == tid).first()
+    if not rg:
+        raise HTTPException(status_code=404, detail="Resource group not found")
+    rg.is_enabled = payload.is_enabled
+    record_audit_log(
+        db,
+        tenant_id=tid,
+        actor_email=user.email,
+        actor_role=user.role.value,
+        action="resource_group.toggled",
+        entity_type="ResourceGroup",
+        entity_id=str(rg.id),
+        details={"name": rg.name, "azure_subscription_id": rg.azure_subscription_id, "is_enabled": rg.is_enabled},
+    )
+    db.commit()
+    return {"id": str(rg.id), "name": rg.name, "is_enabled": rg.is_enabled}
+
+
+@router.post("/scope/enable-all")
+def enable_all_scope(
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_roles(WRITE_ROLES)),
+):
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    subs = db.query(Subscription).filter(Subscription.tenant_id == tid).all()
+    for s in subs:
+        s.is_enabled = True
+    rgs = db.query(ResourceGroup).filter(ResourceGroup.tenant_id == tid).all()
+    for g in rgs:
+        g.is_enabled = True
+    record_audit_log(
+        db,
+        tenant_id=tid,
+        actor_email=user.email,
+        actor_role=user.role.value,
+        action="scope.enabled_all",
+        entity_type="Subscription",
+        details={"subscriptions": len(subs), "resource_groups": len(rgs)},
+    )
+    db.commit()
+    return {"subscriptions_enabled": len(subs), "resource_groups_enabled": len(rgs)}
+
+
+@router.get("/resources")
+def list_resources(
+    subscription_id: Optional[str] = Query(default=None),
+    resource_group: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    disabled_subs, disabled_rgs = get_disabled_scope(db, tid)
+    q = db.query(AzureResource).filter(AzureResource.tenant_id == tid, AzureResource.is_deleted.is_(False))
+    if not is_mock_data_enabled(db, tid):
+        q = q.filter(AzureResource.is_demo.is_(False))
+    if subscription_id:
+        q = q.filter(AzureResource.subscription_id == subscription_id)
+    if resource_group:
+        q = q.filter(AzureResource.resource_group == resource_group)
+    if category:
+        q = q.filter(AzureResource.category == category.upper())
+    items = [r for r in q.order_by(AzureResource.name.asc()).all() if is_resource_enabled(r, disabled_subs, disabled_rgs)]
+    if search:
+        s_low = search.lower()
+        items = [r for r in items if s_low in r.name.lower() or s_low in r.resource_type.lower() or s_low in r.resource_group.lower()]
+    total = len(items)
+    sliced = items[offset : offset + limit]
+    return {
+        "total": total,
+        "items": [
+            {
+                "id": str(r.id),
+                "azure_resource_id": r.azure_resource_id,
+                "name": r.name,
+                "resource_type": r.resource_type,
+                "category": r.category,
+                "subscription_id": r.subscription_id,
+                "resource_group": r.resource_group,
+                "location": r.location,
+                "sku": r.sku,
+                "provisioning_state": r.provisioning_state,
+                "health_status": r.health_status,
+                "monitoring_configured": r.monitoring_configured,
+                "tags": r.tags,
+                "properties": r.properties,
+                "available_metrics": r.available_metrics,
+                "is_demo": r.is_demo,
+                "last_seen_at": r.last_seen_at.isoformat(),
+            }
+            for r in sliced
+        ],
+    }
+
+
+@router.get("/resources/{resource_id}/configuration")
+def get_resource_configuration(
+    resource_id: UUID,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    res = db.query(AzureResource).filter(AzureResource.id == resource_id, AzureResource.tenant_id == tid).first()
+    if not res:
+        raise HTTPException(status_code=404, detail="Resource not found")
+    cfg = (
+        db.query(ResourceConfiguration)
+        .filter(ResourceConfiguration.resource_id == res.id)
+        .order_by(ResourceConfiguration.captured_at.desc())
+        .first()
+    )
+    return {
+        "resource": {
+            "id": str(res.id),
+            "name": res.name,
+            "resource_type": res.resource_type,
+            "category": res.category,
+            "subscription_id": res.subscription_id,
+            "resource_group": res.resource_group,
+            "location": res.location,
+            "sku": res.sku,
+            "health_status": res.health_status,
+            "monitoring_configured": res.monitoring_configured,
+            "available_metrics": res.available_metrics,
+            "is_demo": res.is_demo,
+        },
+        "configuration": {
+            "config_hash": cfg.config_hash if cfg else None,
+            "arm_configuration": cfg.arm_configuration if cfg else res.properties,
+            "network_configuration": cfg.network_configuration if cfg else {},
+            "security_configuration": cfg.security_configuration if cfg else {},
+            "monitoring_configuration": cfg.monitoring_configuration if cfg else {},
+            "captured_at": cfg.captured_at.isoformat() if cfg else None,
+        },
+    }
+
+
+@router.get("/topology")
+def get_scope_topology(
+    subscription_id: Optional[str] = Query(default=None),
+    resource_group: Optional[str] = Query(default=None),
+    location: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    """Returns architecture nodes & integration edges filtered by Subscription & Resource Group."""
+    from app.mapping.engine import _infer_component_type
+    from app.models.entities import ApplicationResourceMapping, ResourceDependency
+
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    disabled_subs, disabled_rgs = get_disabled_scope(db, tid)
+    q = db.query(AzureResource).filter(AzureResource.tenant_id == tid, AzureResource.is_deleted.is_(False))
+    if not is_mock_data_enabled(db, tid):
+        q = q.filter(AzureResource.is_demo.is_(False))
+    if subscription_id:
+        q = q.filter(AzureResource.subscription_id == subscription_id)
+    if resource_group:
+        q = q.filter(AzureResource.resource_group == resource_group)
+    if location:
+        q = q.filter(AzureResource.location == location)
+    resources = [r for r in q.all() if is_resource_enabled(r, disabled_subs, disabled_rgs)]
+    res_ids = {r.id for r in resources}
+
+    mapping_by_res = {
+        m.resource_id: m
+        for m in db.query(ApplicationResourceMapping)
+        .filter(ApplicationResourceMapping.tenant_id == tid, ApplicationResourceMapping.resource_id.in_(res_ids))
+        .all()
+    } if res_ids else {}
+
+    tier_order = {
+        "Networking": 0,
+        "Frontend": 1,
+        "API": 2,
+        "Backend": 3,
+        "Messaging": 4,
+        "Cache": 4,
+        "Database": 5,
+        "Storage": 5,
+        "Security": 6,
+        "Monitoring": 6,
+        "Shared Infrastructure": 6,
+    }
+    tier_counts: dict[int, int] = {}
+    nodes = []
+    for res in resources:
+        m = mapping_by_res.get(res.id)
+        comp_type = m.component_type if m else _infer_component_type(res)
+        col = tier_order.get(comp_type, 3)
+        row = tier_counts.get(col, 0)
+        tier_counts[col] = row + 1
+        nodes.append(
+            {
+                "id": str(res.id),
+                "name": res.name,
+                "resource_type": res.resource_type,
+                "category": res.category,
+                "component_type": comp_type,
+                "health_status": res.health_status,
+                "is_shared": bool(m.is_shared) if m else False,
+                "subscription_id": res.subscription_id,
+                "resource_group": res.resource_group,
+                "location": res.location,
+                "position": {"x": col * 280 + 40, "y": row * 135 + 40},
+            }
+        )
+
+    deps = (
+        db.query(ResourceDependency)
+        .filter(
+            ResourceDependency.tenant_id == tid,
+            ResourceDependency.source_resource_id.in_(res_ids),
+            ResourceDependency.target_resource_id.in_(res_ids),
+        )
+        .all()
+    ) if res_ids else []
+
+    edges = [
+        {
+            "id": str(d.id),
+            "source": str(d.source_resource_id),
+            "target": str(d.target_resource_id),
+            "relationship_type": d.relationship_type,
+            "confidence": d.confidence,
+            "evidence": d.evidence,
+            "is_manual": d.is_manual,
+        }
+        for d in deps
+    ]
+    return {"nodes": nodes, "edges": edges}
