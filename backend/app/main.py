@@ -1,13 +1,15 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from typing import Optional
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
 
-from app.api.routes import applications, auth, azure, dashboards, discovery, observability
+from app.api.routes import applications, auth, automation, azure, dashboards, discovery, observability
 from app.core.config import get_settings
-from app.core.database import Base, SessionLocal, engine
+from app.core.database import Base, SessionLocal, engine, get_db
 from app.services.demo_seeder import ensure_demo_workspace_seeded
 from app.workers.scheduler import periodic_discovery_loop
 
@@ -57,6 +59,25 @@ app.add_middleware(
 )
 
 
+@app.get("/")
+def root_or_azure_oauth_callback(
+    code: Optional[str] = Query(default=None),
+    state: Optional[str] = Query(default=None),
+    error: Optional[str] = Query(default=None),
+    error_description: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    if code is not None or error is not None or state is not None:
+        return auth.handle_azure_oauth_callback(
+            db,
+            code=code,
+            state=state,
+            error=error,
+            error_description=error_description,
+        )
+    return {"status": "healthy", "service": settings.APP_SHORT_NAME, "environment": settings.AAIOP_ENV}
+
+
 @app.get("/health")
 def health_check():
     return {"status": "healthy", "service": settings.APP_SHORT_NAME, "environment": settings.AAIOP_ENV}
@@ -70,6 +91,7 @@ def _mount_routers(prefix: str) -> APIRouter:
     api.include_router(applications.router)
     api.include_router(dashboards.router)
     api.include_router(observability.router)
+    api.include_router(automation.router)
     return api
 
 

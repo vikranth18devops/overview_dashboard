@@ -1462,3 +1462,149 @@ def toggle_mock_data(
     )
     db.commit()
     return _mock_data_summary(db, tid)
+
+
+class RoleTabPolicyUpdateRequest(BaseModel):
+    role: str
+    enabled_tabs: list[str]
+    detail_permissions: Optional[dict[str, bool]] = None
+    description: Optional[str] = None
+
+
+class ManagedUserUpsertRequest(BaseModel):
+    id: Optional[str] = None
+    display_name: str
+    email: str
+    role: str = Role.END_USER.value
+    is_active: bool = True
+    view_all_details: bool = True
+    use_custom_tabs: bool = False
+    enabled_tabs: list[str] = []
+    department: str = "General"
+
+
+@router.get("/settings/tab-access")
+def fetch_tab_access_policy(
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+):
+    from app.services.tab_access import get_tab_access_policy
+
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    return get_tab_access_policy(db, tid)
+
+
+@router.put("/settings/tab-access/role")
+def update_role_tab_access(
+    payload: RoleTabPolicyUpdateRequest,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_roles(ADMIN_ROLES)),
+):
+    from app.services.tab_access import get_tab_access_policy, save_tab_access_policy
+
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    if payload.role not in {r.value for r in Role}:
+        raise HTTPException(status_code=400, detail=f"Unsupported role '{payload.role}'")
+
+    current_policy = get_tab_access_policy(db, tid)
+    roles_map = current_policy["roles"]
+    target_cfg = dict(roles_map.get(payload.role) or {})
+    target_cfg["enabled_tabs"] = payload.enabled_tabs
+    if payload.detail_permissions is not None:
+        target_cfg["detail_permissions"] = payload.detail_permissions
+    if payload.description is not None:
+        target_cfg["description"] = payload.description
+    roles_map[payload.role] = target_cfg
+
+    updated = save_tab_access_policy(db, tid, {"roles": roles_map, "users": current_policy["users"]})
+    record_audit_log(
+        db,
+        tenant_id=tid,
+        actor_email=user.email,
+        actor_role=user.role.value,
+        action="tab_access.role_updated",
+        entity_type="PlatformPreference",
+        entity_id=payload.role,
+        details={"enabled_tab_count": len(updated["roles"][payload.role]["enabled_tabs"])},
+    )
+    db.commit()
+    return updated
+
+
+@router.post("/settings/tab-access/users")
+def upsert_managed_end_user(
+    payload: ManagedUserUpsertRequest,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_roles(ADMIN_ROLES)),
+):
+    import uuid as _uuid
+    from app.services.tab_access import get_tab_access_policy, save_tab_access_policy
+
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    email_norm = payload.email.strip().lower()
+    if not email_norm or "@" not in email_norm:
+        raise HTTPException(status_code=400, detail="Valid email address is required")
+
+    current_policy = get_tab_access_policy(db, tid)
+    users_list = list(current_policy["users"])
+    entry = {
+        "id": payload.id or str(_uuid.uuid4()),
+        "display_name": payload.display_name.strip() or email_norm.split("@")[0],
+        "email": email_norm,
+        "role": payload.role if payload.role in {r.value for r in Role} else Role.END_USER.value,
+        "is_active": payload.is_active,
+        "view_all_details": payload.view_all_details,
+        "use_custom_tabs": payload.use_custom_tabs,
+        "enabled_tabs": payload.enabled_tabs,
+        "department": payload.department.strip() or "General",
+    }
+
+    replaced = False
+    for idx, existing in enumerate(users_list):
+        if existing["id"] == entry["id"] or existing["email"] == email_norm:
+            entry["id"] = existing["id"]
+            users_list[idx] = entry
+            replaced = True
+            break
+    if not replaced:
+        users_list.insert(0, entry)
+
+    updated = save_tab_access_policy(db, tid, {"roles": current_policy["roles"], "users": users_list})
+    record_audit_log(
+        db,
+        tenant_id=tid,
+        actor_email=user.email,
+        actor_role=user.role.value,
+        action="tab_access.user_upserted",
+        entity_type="ManagedEndUser",
+        entity_id=entry["email"],
+        details={"role": entry["role"], "is_active": entry["is_active"], "use_custom_tabs": entry["use_custom_tabs"]},
+    )
+    db.commit()
+    return updated
+
+
+@router.delete("/settings/tab-access/users/{user_id}")
+def delete_managed_end_user(
+    user_id: str,
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_roles(ADMIN_ROLES)),
+):
+    from app.services.tab_access import get_tab_access_policy, save_tab_access_policy
+
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    current_policy = get_tab_access_policy(db, tid)
+    users_list = [u for u in current_policy["users"] if u["id"] != user_id]
+    updated = save_tab_access_policy(db, tid, {"roles": current_policy["roles"], "users": users_list})
+    record_audit_log(
+        db,
+        tenant_id=tid,
+        actor_email=user.email,
+        actor_role=user.role.value,
+        action="tab_access.user_deleted",
+        entity_type="ManagedEndUser",
+        entity_id=user_id,
+        details={},
+    )
+    db.commit()
+    return updated

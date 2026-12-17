@@ -170,11 +170,11 @@ export function EChartPanel({
             lineStyle: { width: 2.2, color: accentPrimary },
             areaStyle: isArea
               ? {
-                  color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                    { offset: 0, color: `${accentPrimary}44` },
-                    { offset: 1, color: `${accentSecondary}08` },
-                  ]),
-                }
+                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                  { offset: 0, color: `${accentPrimary}44` },
+                  { offset: 1, color: `${accentSecondary}08` },
+                ]),
+              }
               : undefined,
           },
         ],
@@ -183,8 +183,10 @@ export function EChartPanel({
 
     chart.setOption({
       animation: true,
-      animationDuration: 600,
+      animationDuration: 750,
+      animationDurationUpdate: 450,
       animationEasing: "cubicOut",
+      animationEasingUpdate: "cubicInOut",
       ...option,
     });
 
@@ -295,4 +297,39 @@ export function EChartPanel({
   }
 
   return <div ref={chartRef} className="h-full w-full min-h-[120px]" />;
+}
+
+export function EChartBox({
+  buildOption,
+  deps,
+  className = "h-56 w-full",
+}: {
+  buildOption: () => echarts.EChartsOption | null;
+  deps: React.DependencyList;
+  className?: string;
+}) {
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = boxRef.current;
+    const option = buildOption();
+    if (!el || !option) return;
+
+    const chart = echarts.init(el);
+    chart.setOption({
+      animation: true,
+      animationDuration: 700,
+      animationEasing: "cubicOut",
+      ...option,
+    });
+    const obs = new ResizeObserver(() => chart.resize());
+    obs.observe(el);
+    return () => {
+      obs.disconnect();
+      chart.dispose();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+
+  return <div ref={boxRef} className={className} />;
 }

@@ -142,6 +142,9 @@ export function LogsAndTelemetryPanel({
     const chart = echarts.init(latencyRef.current);
     const isDark = theme === "dark";
     const sample = data.items.slice(0, 16).slice().reverse();
+    const css = getComputedStyle(document.documentElement);
+    const pCol = css.getPropertyValue("--accent-primary").trim() || "#4f46e5";
+    const sCol = css.getPropertyValue("--accent-secondary").trim() || "#0ea5e9";
     chart.setOption({
       animation: true,
       animationDuration: 600,
@@ -163,12 +166,12 @@ export function LogsAndTelemetryPanel({
           type: "line",
           smooth: true,
           data: sample.map((s) => s.duration_ms),
-          lineStyle: { width: 2.5, color: "#4f46e5" },
-          itemStyle: { color: "#4f46e5" },
+          lineStyle: { width: 2.5, color: pCol },
+          itemStyle: { color: pCol },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: "rgba(79, 70, 229, 0.25)" },
-              { offset: 1, color: "rgba(79, 70, 229, 0.02)" },
+              { offset: 0, color: `${pCol}40` },
+              { offset: 1, color: `${sCol}08` },
             ]),
           },
         },
@@ -207,10 +210,10 @@ export function LogsAndTelemetryPanel({
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div className="aaiop-card aaiop-card-hover p-4">
             <div className="mb-2 flex items-center justify-between text-xs font-semibold">
-              <span className="inline-flex items-center gap-1.5"><Activity className="h-3.5 w-3.5 text-sky-600" /> Log Volume by Severity</span>
+              <span className="inline-flex items-center gap-1.5"><Activity className="h-3.5 w-3.5 text-[var(--accent-primary)]" /> Log Volume by Severity</span>
               <div className="flex items-center gap-2">
                 <GridUpdatingBadge active={logsQuery.isFetching} label="Updating..." />
-                {data?.is_demo && <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] text-sky-700 dark:bg-sky-950 dark:text-sky-300">DEMO LOGS</span>}
+                {data?.is_demo && <span className="aaiop-badge-accent rounded px-1.5 py-0.5 text-[10px] font-semibold">DEMO LOGS</span>}
               </div>
             </div>
             <div ref={histRef} className="h-52 w-full" />
@@ -278,7 +281,7 @@ export function LogsAndTelemetryPanel({
                       setSelectedLog(log);
                     }
                   }}
-                  className="cursor-pointer transition-colors hover:bg-sky-50/70 dark:hover:bg-sky-950/30"
+                  className="aaiop-row-hover cursor-pointer"
                 >
                   <td className="whitespace-nowrap px-4 py-2 text-[var(--text-muted)]">
                     {new Date(log.timestamp).toLocaleTimeString()}
@@ -287,7 +290,7 @@ export function LogsAndTelemetryPanel({
                     <StatusBadge status={log.level === "WARN" ? "Warning" : log.level === "ERROR" ? "Failed" : log.level === "CRITICAL" ? "Critical" : "Healthy"} />
                   </td>
                   <td className="px-4 py-2">
-                    <div className="font-semibold text-sky-700 dark:text-sky-400">{log.resource_name}</div>
+                    <div className="font-semibold text-[var(--accent-primary)]">{log.resource_name}</div>
                     <div className="text-[10px] text-[var(--text-muted)]">
                       {log.resource_group}{log.location ? ` • ${log.location}` : ""}
                     </div>
@@ -298,7 +301,7 @@ export function LogsAndTelemetryPanel({
                   <td className="px-4 py-2 font-mono text-[11px] text-[var(--text-muted)]">
                     <span className="inline-flex items-center gap-1.5">
                       {log.trace_id}
-                      <Eye className="h-3 w-3 text-sky-600 opacity-70" />
+                      <Eye className="h-3 w-3 text-[var(--accent-primary)] opacity-75" />
                     </span>
                   </td>
                 </tr>
@@ -346,7 +349,7 @@ export function LogsAndTelemetryPanel({
                     HTTP {selectedLog.status_code}
                   </span>
                   {selectedLog.is_demo && (
-                    <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+                    <span className="aaiop-badge-accent rounded px-1.5 py-0.5 text-[10px] font-semibold">
                       DEMO TELEMETRY
                     </span>
                   )}
@@ -439,8 +442,8 @@ export function LogsAndTelemetryPanel({
 
               {/* Recommendations & Recommended Fix side-by-side */}
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div className="rounded-lg border border-sky-200 bg-sky-50/50 p-3.5 dark:border-sky-900/70 dark:bg-sky-950/25">
-                  <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-sky-700 dark:text-sky-300">
+                <div className="aaiop-banner-gradient p-3.5">
+                  <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--accent-primary)]">
                     <Lightbulb className="h-3.5 w-3.5" />
                     Recommendations
                   </div>
@@ -475,7 +478,7 @@ export function LogsAndTelemetryPanel({
                 <div>
                   <div className="mb-1 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                     <span className="inline-flex items-center gap-1">
-                      <Terminal className="h-3.5 w-3.5 text-sky-600" />
+                      <Terminal className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
                       Diagnostic CLI / Query Command
                     </span>
                     <button
@@ -484,12 +487,12 @@ export function LogsAndTelemetryPanel({
                         setCopiedId(`${selectedLog.id}-cmd`);
                         setTimeout(() => setCopiedId(null), 1500);
                       }}
-                      className="text-[11px] font-medium text-sky-600 hover:underline"
+                      className="aaiop-link text-[11px]"
                     >
                       {copiedId === `${selectedLog.id}-cmd` ? "Copied Command" : "Copy Command"}
                     </button>
                   </div>
-                  <pre className="overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-slate-950 px-3 py-2 font-mono text-[11px] text-sky-300">
+                  <pre className="overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-slate-950 px-3 py-2 font-mono text-[11px] text-emerald-300">
                     {selectedLog.remediation_command}
                   </pre>
                 </div>

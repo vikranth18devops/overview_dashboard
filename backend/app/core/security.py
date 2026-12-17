@@ -23,6 +23,7 @@ class Role(str, Enum):
     APPLICATION_OWNER = "Application Owner"
     SRE_ENGINEER = "SRE Engineer"
     SECURITY_ENGINEER = "Security Engineer"
+    END_USER = "End User"
     READ_ONLY_VIEWER = "Read-only Viewer"
 
 
@@ -91,18 +92,39 @@ def create_access_token(user: CurrentUser, expires_minutes: int = 480) -> str:
 
 
 def _role_permissions(role: Role) -> list[str]:
-    base = ["read:portfolio", "read:dashboards", "read:monitoring", "read:topology"]
-    if role == Role.READ_ONLY_VIEWER:
-        return base
+    read_all = [
+        "read:portfolio",
+        "read:applications",
+        "read:connections",
+        "read:discovery",
+        "read:topology",
+        "read:dashboards",
+        "read:monitoring",
+        "read:sre",
+        "read:databases",
+        "read:security",
+        "read:cost",
+        "read:certificates",
+        "read:alerts",
+        "read:automation",
+        "read:drift",
+        "read:changes",
+        "read:assistant",
+        "read:reports",
+        "read:audit",
+        "read:details",
+    ]
+    if role in {Role.END_USER, Role.READ_ONLY_VIEWER}:
+        return read_all
     if role == Role.SECURITY_ENGINEER:
-        return base + ["read:security", "read:certificates", "write:incidents"]
+        return read_all + ["write:incidents"]
     if role == Role.SRE_ENGINEER:
-        return base + ["write:dashboards", "write:sre", "write:alerts", "write:incidents", "read:security"]
+        return read_all + ["write:dashboards", "write:sre", "write:alerts", "write:incidents"]
     if role == Role.APPLICATION_OWNER:
-        return base + ["write:applications", "write:mappings", "write:dashboards", "write:sre"]
+        return read_all + ["write:applications", "write:mappings", "write:dashboards", "write:sre"]
     if role == Role.AZURE_ADMIN:
-        return base + ["write:connections", "write:discovery", "write:applications", "write:mappings", "write:dashboards"]
-    return base + ["*"]
+        return read_all + ["write:connections", "write:discovery", "write:applications", "write:mappings", "write:dashboards", "admin:access"]
+    return read_all + ["*"]
 
 
 DEFAULT_DEMO_TENANT_UUID = "11111111-1111-4111-8111-111111111111"
@@ -112,6 +134,7 @@ def get_current_user(
     authorization: Optional[str] = Header(default=None),
     x_aaiop_role: Optional[str] = Header(default=None),
     x_aaiop_tenant_id: Optional[str] = Header(default=None),
+    x_aaiop_user_email: Optional[str] = Header(default=None),
 ) -> CurrentUser:
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization.split(" ", 1)[1].strip()
@@ -142,10 +165,24 @@ def get_current_user(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported RBAC role header")
 
     tenant_id = x_aaiop_tenant_id or DEFAULT_DEMO_TENANT_UUID
+    user_email = (x_aaiop_user_email or "").strip() or (
+        "enduser@contoso.onmicrosoft.com"
+        if selected_role in {Role.END_USER, Role.READ_ONLY_VIEWER}
+        else "architect@contoso.onmicrosoft.com"
+    )
+    display_name = (
+        "End User"
+        if selected_role == Role.END_USER
+        else "Read-only Viewer"
+        if selected_role == Role.READ_ONLY_VIEWER
+        else f"{selected_role.value}"
+        if selected_role != Role.PLATFORM_ADMIN
+        else "Principal Cloud Architect"
+    )
     return CurrentUser(
-        user_id="usr-platform-admin",
-        email="architect@contoso.onmicrosoft.com",
-        display_name="Principal Cloud Architect",
+        user_id=f"usr-{selected_role.name.lower()}",
+        email=user_email,
+        display_name=display_name,
         role=selected_role,
         tenant_id=tenant_id,
         auth_mode="entra_local_session",

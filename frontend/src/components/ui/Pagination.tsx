@@ -95,10 +95,10 @@ export function PaginationBar({
             key={n}
             type="button"
             onClick={() => onPageChange(n)}
-            className={`h-7 min-w-7 rounded border px-2 font-medium ${
+            className={`h-7 min-w-7 rounded border px-2 font-medium transition-colors ${
               n === page
-                ? "border-sky-600 bg-sky-600 text-white"
-                : "border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)]"
+                ? "border-[var(--accent-solid)] bg-[var(--accent-solid)] text-white"
+                : "border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
             }`}
           >
             {n}

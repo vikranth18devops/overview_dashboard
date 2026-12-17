@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional, TypeVar
 
 import httpx
+from azure.core.credentials import AccessToken, TokenCredential
 from azure.core.exceptions import HttpResponseError
 from azure.identity import ClientSecretCredential, ManagedIdentityCredential
 from azure.mgmt.resource.resources import ResourceManagementClient
@@ -38,6 +39,21 @@ def with_azure_retry(fn: Callable[[], T], max_attempts: int = 3, base_delay: flo
     raise RuntimeError("Azure call failed unexpectedly")
 
 
+class StaticBearerCredential(TokenCredential):
+    """Lightweight TokenCredential wrapper for pasted Azure Portal / CLI ARM bearer tokens."""
+
+    def __init__(self, access_token: str):
+        cleaned = access_token.strip()
+        if cleaned.lower().startswith("bearer "):
+            cleaned = cleaned.split(" ", 1)[1].strip()
+        if not cleaned:
+            raise ValueError("Azure access token cannot be empty")
+        self._token = cleaned
+
+    def get_token(self, *scopes: str, **kwargs: Any) -> AccessToken:
+        return AccessToken(self._token, int(time.time()) + 3600)
+
+
 class AzureClientFactory:
     """Creates least-privilege read-only Azure SDK clients from stored AzureConnection records."""
 
@@ -45,6 +61,11 @@ class AzureClientFactory:
     def build_credential(connection: AzureConnection):
         if connection.auth_method == "managed_identity":
             return ManagedIdentityCredential(client_id=connection.client_id or None)
+        if connection.auth_method == "portal_token":
+            token = decrypt_secret(connection.encrypted_client_secret)
+            if not token:
+                raise ValueError("Missing Azure Portal bearer token")
+            return StaticBearerCredential(token)
         if connection.auth_method in ("service_principal", "entra_id"):
             secret = decrypt_secret(connection.encrypted_client_secret)
             if not connection.client_id or not secret:
@@ -65,7 +86,14 @@ class AzureClientFactory:
         def _fetch_arm_list(url: str) -> list[dict[str, Any]]:
             with httpx.Client(timeout=20.0) as client:
                 resp = client.get(url, headers=headers)
-                resp.raise_for_status()
+                if resp.status_code >= 400:
+                    detail = resp.text[:300]
+                    try:
+                        err_json = resp.json()
+                        detail = (err_json.get("error") or {}).get("message") or detail
+                    except Exception:
+                        pass
+                    raise ValueError(f"Azure ARM HTTP {resp.status_code}: {detail}")
                 return resp.json().get("value", [])
 
         raw_tenants = with_azure_retry(lambda: _fetch_arm_list("https://management.azure.com/tenants?api-version=2022-12-01"))
@@ -135,17 +163,48 @@ class AzureClientFactory:
             " | project id, name, type, subscriptionId, resourceGroup, location, tags, sku, properties"
         )
         all_rows: list[dict[str, Any]] = []
-        skip_token: Optional[str] = None
-        while True:
-            options = QueryRequestOptions(top=500, skip_token=skip_token, result_format="objectArray")
-            req = QueryRequest(subscriptions=subscription_ids, query=query, options=options)
-            resp = with_azure_retry(lambda r=req: rg_client.resources(r))
-            data = getattr(resp, "data", []) or []
-            all_rows.extend(data)
-            skip_token = getattr(resp, "skip_token", None)
-            if not skip_token:
-                break
-        return all_rows
+        try:
+            skip_token: Optional[str] = None
+            while True:
+                options = QueryRequestOptions(top=500, skip_token=skip_token, result_format="objectArray")
+                req = QueryRequest(subscriptions=subscription_ids, query=query, options=options)
+                resp = with_azure_retry(lambda r=req: rg_client.resources(r))
+                data = getattr(resp, "data", []) or []
+                all_rows.extend(data)
+                skip_token = getattr(resp, "skip_token", None)
+                if not skip_token:
+                    break
+            return all_rows
+        except Exception as rg_exc:
+            logger.warning("Azure Resource Graph query failed (%s); falling back to ARM resources.list()", rg_exc)
+            rg_lower = {rg.lower() for rg in resource_groups}
+            fallback_rows: list[dict[str, Any]] = []
+            for sub_id in subscription_ids:
+                rm_client = ResourceManagementClient(credential, sub_id)
+                for res in with_azure_retry(lambda c=rm_client: list(c.resources.list())):
+                    rid = res.id or ""
+                    parts = rid.split("/")
+                    res_rg = ""
+                    if "resourcegroups" in [p.lower() for p in parts]:
+                        idx = [p.lower() for p in parts].index("resourcegroups")
+                        if idx + 1 < len(parts):
+                            res_rg = parts[idx + 1]
+                    if rg_lower and res_rg.lower() not in rg_lower:
+                        continue
+                    fallback_rows.append(
+                        {
+                            "id": rid,
+                            "name": res.name,
+                            "type": res.type,
+                            "subscriptionId": sub_id,
+                            "resourceGroup": res_rg,
+                            "location": res.location or "global",
+                            "tags": res.tags or {},
+                            "sku": res.sku.as_dict() if getattr(res, "sku", None) else {},
+                            "properties": res.properties or {},
+                        }
+                    )
+            return fallback_rows
 
     @classmethod
     def fetch_arm_resource_detail(

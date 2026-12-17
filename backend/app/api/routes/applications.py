@@ -663,9 +663,12 @@ def get_application_topology(
     application_id: UUID,
     subscription_id: Optional[str] = Query(default=None),
     resource_group: Optional[str] = Query(default=None),
+    location: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
 ):
+    from app.services.topology_builder import build_topology_response
+
     tid = parse_uuid(user.tenant_id, "tenant_id")
     disabled_subs, disabled_rgs = get_disabled_scope(db, tid)
     mappings = (
@@ -685,69 +688,27 @@ def get_application_topology(
         if is_resource_enabled(r, disabled_subs, disabled_rgs)
         and (not subscription_id or r.subscription_id == subscription_id)
         and (not resource_group or r.resource_group == resource_group)
+        and (not location or r.location == location)
     }
     res_ids = list(res_map.keys())
 
-    deps = []
-    if res_ids:
-        deps = (
-            db.query(ResourceDependency)
-            .filter(
-                ResourceDependency.tenant_id == tid,
-                (ResourceDependency.source_resource_id.in_(res_ids)) | (ResourceDependency.target_resource_id.in_(res_ids)),
-            )
-            .all()
+    deps = (
+        db.query(ResourceDependency)
+        .filter(
+            ResourceDependency.tenant_id == tid,
+            (ResourceDependency.source_resource_id.in_(res_ids)) | (ResourceDependency.target_resource_id.in_(res_ids)),
         )
-
-    tier_order = {
-        "Networking": 0,
-        "Frontend": 1,
-        "API": 2,
-        "Backend": 3,
-        "Messaging": 4,
-        "Cache": 4,
-        "Database": 5,
-        "Storage": 5,
-        "Security": 6,
-        "Monitoring": 6,
-        "Shared Infrastructure": 6,
-    }
-    tier_counts: dict[int, int] = {}
-    nodes = []
-    for res, mapping in res_map.values():
-        col = tier_order.get(mapping.component_type, 3)
-        row = tier_counts.get(col, 0)
-        tier_counts[col] = row + 1
-        nodes.append(
-            {
-                "id": str(res.id),
-                "name": res.name,
-                "resource_type": res.resource_type,
-                "category": res.category,
-                "component_type": mapping.component_type,
-                "health_status": res.health_status,
-                "is_shared": mapping.is_shared,
-                "subscription_id": res.subscription_id,
-                "resource_group": res.resource_group,
-                "location": res.location,
-                "position": {"x": col * 270 + 40, "y": row * 130 + 40},
-            }
-        )
-
-    edges = [
-        {
-            "id": str(d.id),
-            "source": str(d.source_resource_id),
-            "target": str(d.target_resource_id),
-            "relationship_type": d.relationship_type,
-            "confidence": d.confidence,
-            "evidence": d.evidence,
-            "is_manual": d.is_manual,
-        }
-        for d in deps
-        if d.source_resource_id in res_map and d.target_resource_id in res_map
-    ]
-    return {"nodes": nodes, "edges": edges}
+        .all()
+        if res_ids
+        else []
+    )
+    return build_topology_response(
+        db,
+        tenant_id=tid,
+        resources=[r for r, _ in res_map.values()],
+        mapping_by_res={rid: m for rid, (_, m) in res_map.items()},
+        deps=deps,
+    )
 
 
 @router.post("/applications/{application_id}/dependencies", status_code=status.HTTP_201_CREATED)

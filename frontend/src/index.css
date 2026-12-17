@@ -1,136 +1,68 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 @import "react-grid-layout/css/styles.css";
 @import "@xyflow/react/dist/style.css";
 
-:root,
-html[data-palette="focus"] {
-  --bg-canvas: #f7f9fc;
+/* DropX Admin Light & Dark Theme Tokens */
+:root {
+  --bg-canvas: #f9fafb;
   --bg-surface: #ffffff;
-  --bg-subtle: #eff3f9;
-  --bg-sidebar: #131a29;
-  --border-hairline: #e2e8f2;
-  --border-strong: #c6d2e4;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --accent-primary: #2563eb;
-  --accent-secondary: #06b6d4;
-  --accent-hover: #1d4ed8;
-  --accent-soft: #e0edff;
-  --accent-glow: rgba(37, 99, 235, 0.22);
-  --skeleton-base: #e7edf6;
-  --skeleton-highlight: #f8faff;
-  --menubar-bg: #131a29;
-  --menubar-sub-bg: #192338;
-  --menubar-border: #26334d;
-  --menubar-text: #f1f5f9;
-  --menubar-muted: #94a3b8;
-  --menubar-input-bg: #1c273d;
-  --menubar-pill-bg: #22304a;
-  --menubar-active-bg: #2563eb;
-  --menubar-active-text: #ffffff;
-}
-
-html[data-palette="emerald"] {
-  --bg-canvas: #f2f8f7;
-  --bg-surface: #ffffff;
-  --bg-subtle: #e9f3f1;
-  --bg-sidebar: #0e2a30;
-  --border-hairline: #d6e6e3;
-  --border-strong: #b6d1cc;
-  --text-primary: #0f2428;
-  --text-secondary: #3b585e;
-  --text-muted: #5d7b82;
-  --accent-primary: #0d9488;
-  --accent-secondary: #0891b2;
-  --accent-hover: #0f766e;
-  --accent-soft: #ccfbf1;
-  --accent-glow: rgba(13, 148, 136, 0.25);
-  --skeleton-base: #dfece9;
-  --skeleton-highlight: #f3faf8;
-  --menubar-bg: #0e2a30;
-  --menubar-sub-bg: #13363e;
-  --menubar-border: #1e4b55;
-  --menubar-text: #f0fdfa;
-  --menubar-muted: #9ad1cf;
-  --menubar-input-bg: #163d46;
-  --menubar-pill-bg: #18424b;
-  --menubar-active-bg: #14b8a6;
-  --menubar-active-text: #042f2e;
-}
-
-html[data-palette="sunset"] {
-  --bg-canvas: #fbf8f4;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f5efe6;
-  --bg-sidebar: #231b1e;
-  --border-hairline: #ebe1d5;
-  --border-strong: #d9c8b4;
-  --text-primary: #1f1715;
-  --text-secondary: #5c4b45;
-  --text-muted: #826e67;
-  --accent-primary: #ea580c;
-  --accent-secondary: #d97706;
-  --accent-hover: #c2410c;
-  --accent-soft: #ffedd5;
-  --accent-glow: rgba(234, 88, 12, 0.25);
-  --skeleton-base: #efe6dc;
-  --skeleton-highlight: #fbf7f2;
-  --menubar-bg: #231b1e;
-  --menubar-sub-bg: #2f2428;
-  --menubar-border: #43343a;
-  --menubar-text: #fff7ed;
-  --menubar-muted: #e2bfb0;
-  --menubar-input-bg: #362a2f;
-  --menubar-pill-bg: #3a2d32;
-  --menubar-active-bg: #f97316;
-  --menubar-active-text: #ffffff;
-}
-
-html[data-palette="indigo"] {
-  --bg-canvas: #f8f9fc;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f1f4fa;
-  --bg-sidebar: #141829;
-  --border-hairline: #e4e9f2;
-  --border-strong: #cdd5e3;
-  --text-primary: #111827;
-  --text-secondary: #4b5563;
-  --text-muted: #6b7280;
-  --accent-primary: #4f46e5;
-  --accent-secondary: #7c3aed;
-  --accent-hover: #4338ca;
-  --accent-soft: #eef2ff;
-  --accent-glow: rgba(79, 70, 229, 0.28);
-  --skeleton-base: #eaeff8;
-  --skeleton-highlight: #f8faff;
-  --menubar-bg: #141829;
-  --menubar-sub-bg: #1b2138;
-  --menubar-border: #2a3354;
-  --menubar-text: #eef2ff;
-  --menubar-muted: #a5b4fc;
-  --menubar-input-bg: #1f2640;
-  --menubar-pill-bg: #242c4a;
-  --menubar-active-bg: #6366f1;
-  --menubar-active-text: #ffffff;
+  --bg-subtle: #f2f4f7;
+  --bg-sidebar: #ffffff;
+  --border-hairline: #e4e7ec;
+  --border-strong: #d0d5dd;
+  --text-primary: #101828;
+  --text-secondary: #344054;
+  --text-muted: #667085;
+  --accent-primary: #465fff;
+  --accent-secondary: #7a5af8;
+  --accent-solid: #465fff;
+  --accent-solid-secondary: #3641f5;
+  --accent-hover: #2a31d8;
+  --accent-soft: #ecf3ff;
+  --accent-glow: rgba(70, 95, 255, 0.16);
+  --skeleton-base: #eaecf0;
+  --skeleton-highlight: #f9fafb;
+  --menubar-bg: #ffffff;
+  --menubar-sub-bg: #fcfcfd;
+  --menubar-border: #e4e7ec;
+  --menubar-text: #101828;
+  --menubar-muted: #475467;
+  --menubar-input-bg: #f9fafb;
+  --menubar-pill-bg: #ecf3ff;
+  --menubar-active-bg: #ecf3ff;
+  --menubar-active-text: #465fff;
 }
 
 html.dark {
-  --bg-canvas: #091014;
-  --bg-surface: #0f1a1f;
-  --bg-subtle: #16252c;
-  --bg-sidebar: #081216;
-  --border-hairline: #1d323b;
-  --border-strong: #2d4c59;
-  --text-primary: #ecfeff;
-  --text-secondary: #bae6fd;
-  --text-muted: #82a9b5;
-  --accent-soft: rgba(20, 184, 166, 0.16);
-  --skeleton-base: #15232a;
-  --skeleton-highlight: #1e323c;
-  --menubar-bg: #081216;
-  --menubar-sub-bg: #0d1d23;
-  --menubar-border: #19313a;
+  color-scheme: dark;
+  --bg-canvas: #101828;
+  --bg-surface: #171f2f;
+  --bg-subtle: #1d2939;
+  --bg-sidebar: #111928;
+  --border-hairline: #253247;
+  --border-strong: #344054;
+  --text-primary: #f9fafb;
+  --text-secondary: #e4e7ec;
+  --text-muted: #98a2b3;
+  --accent-primary: #7592ff;
+  --accent-secondary: #9b8afb;
+  --accent-solid: #465fff;
+  --accent-solid-secondary: #6172f3;
+  --accent-hover: #9cb9ff;
+  --accent-soft: rgba(70, 95, 255, 0.16);
+  --accent-glow: rgba(117, 146, 255, 0.22);
+  --skeleton-base: #1d2939;
+  --skeleton-highlight: #29384d;
+  --menubar-bg: #111928;
+  --menubar-sub-bg: #101828;
+  --menubar-border: #253247;
+  --menubar-text: #f9fafb;
+  --menubar-muted: #cbd5e1;
+  --menubar-input-bg: #1d2939;
+  --menubar-pill-bg: rgba(70, 95, 255, 0.18);
+  --menubar-active-bg: rgba(70, 95, 255, 0.2);
+  --menubar-active-text: #9cb9ff;
 }
 
 * {
@@ -140,11 +72,8 @@ html.dark {
 body {
   margin: 0;
   background-color: var(--bg-canvas);
-  background-image:
-    radial-gradient(ellipse 75% 45% at 85% 0%, var(--accent-soft), transparent 55%),
-    radial-gradient(ellipse 60% 40% at 10% 100%, rgba(8, 145, 178, 0.06), transparent 55%);
   color: var(--text-primary);
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "Outfit", "Plus Jakarta Sans", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
 }
@@ -156,15 +85,19 @@ body {
 .aaiop-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-hairline);
-  border-radius: 0.75rem;
-  box-shadow: 0 2px 10px -4px rgba(15, 36, 40, 0.06);
+  border-radius: 1rem;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04), 0 1px 2px rgba(16, 24, 40, 0.02);
   transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+html.dark .aaiop-card {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 }
 
 .aaiop-card-hover:hover {
   border-color: var(--border-strong);
   transform: translateY(-1px);
-  box-shadow: 0 10px 24px -10px var(--accent-glow);
+  box-shadow: 0 10px 24px -12px var(--accent-glow);
 }
 
 .aaiop-btn-primary {
@@ -175,18 +108,24 @@ body {
   height: 2.125rem;
   padding: 0 0.875rem;
   border-radius: 0.5rem;
-  background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+  background: var(--accent-solid);
   color: #ffffff;
   font-size: 0.75rem;
   font-weight: 600;
   white-space: nowrap;
-  box-shadow: 0 2px 8px var(--accent-glow);
-  transition: filter 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
+  transition: background-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
 }
 
 .aaiop-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.07);
+  background: var(--accent-solid-secondary);
   box-shadow: 0 4px 12px var(--accent-glow);
+  transform: translateY(-0.5px);
+}
+
+.aaiop-btn-primary:active:not(:disabled),
+.aaiop-btn-secondary:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .aaiop-btn-secondary {
@@ -215,6 +154,7 @@ body {
   0% {
     background-position: -200% 0;
   }
+
   100% {
     background-position: 200% 0;
   }
@@ -232,6 +172,7 @@ body {
     opacity: 0;
     transform: translateY(6px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -242,15 +183,154 @@ body {
   animation: fadeInUp 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes aaiopTabEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.994);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-tab-enter {
+  animation: aaiopTabEnter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes aaiopPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-page-enter {
+  animation: aaiopPageEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes aaiopRouteFlash {
+  0% {
+    opacity: 1;
+    transform: scaleX(0.08);
+  }
+
+  65% {
+    opacity: 1;
+    transform: scaleX(0.92);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+.aaiop-route-bar {
+  transform-origin: left center;
+  background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
+  animation: aaiopRouteFlash 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.stagger-grid > * {
+  animation: fadeInUp 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stagger-grid > *:nth-child(1) { animation-delay: 0ms; }
+.stagger-grid > *:nth-child(2) { animation-delay: 45ms; }
+.stagger-grid > *:nth-child(3) { animation-delay: 90ms; }
+.stagger-grid > *:nth-child(4) { animation-delay: 135ms; }
+.stagger-grid > *:nth-child(5) { animation-delay: 180ms; }
+.stagger-grid > *:nth-child(6) { animation-delay: 225ms; }
+.stagger-grid > *:nth-child(7) { animation-delay: 270ms; }
+.stagger-grid > *:nth-child(8) { animation-delay: 315ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-tab-enter,
+  .animate-page-enter,
+  .stagger-grid > *,
+  .aaiop-route-bar,
+  .aaiop-skeleton {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@keyframes aaiopTabSweep {
+  0% {
+    transform: translateX(-60%);
+  }
+
+  100% {
+    transform: translateX(160%);
+  }
+}
+
+.aaiop-tab-progress-bar {
+  position: relative;
+  height: 3px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 9999px;
+  background-color: var(--bg-subtle);
+}
+
+.aaiop-tab-progress-bar::after {
+  content: "";
+  position: absolute;
+  inset-y: 0;
+  left: 0;
+  width: 45%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
+  animation: aaiopTabSweep 700ms ease-in-out infinite;
+}
+
 .aaiop-banner-gradient {
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.08) 0%, rgba(16, 185, 129, 0.05) 50%, rgba(99, 102, 241, 0.06) 100%);
-  border: 1px solid rgba(14, 165, 233, 0.2);
+  background: linear-gradient(135deg,
+      var(--accent-soft) 0%,
+      color-mix(in srgb, var(--accent-secondary) 9%, transparent) 100%);
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 24%, transparent);
   border-radius: 0.75rem;
 }
 
 html.dark .aaiop-banner-gradient {
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.14) 0%, rgba(16, 185, 129, 0.08) 50%, rgba(99, 102, 241, 0.12) 100%);
-  border-color: rgba(56, 189, 248, 0.25);
+  background: linear-gradient(135deg,
+      color-mix(in srgb, var(--accent-primary) 16%, transparent) 0%,
+      color-mix(in srgb, var(--accent-secondary) 11%, transparent) 100%);
+  border-color: color-mix(in srgb, var(--accent-primary) 32%, transparent);
+}
+
+.aaiop-link {
+  color: var(--accent-primary);
+  font-weight: 500;
+  transition: opacity 150ms ease;
+}
+
+.aaiop-link:hover {
+  text-decoration: underline;
+  opacity: 0.88;
+}
+
+.aaiop-badge-accent {
+  background-color: var(--accent-soft);
+  color: var(--accent-primary);
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 25%, transparent);
+}
+
+.aaiop-row-hover {
+  transition: background-color 150ms ease;
+}
+
+.aaiop-row-hover:hover {
+  background-color: color-mix(in srgb, var(--accent-soft) 60%, transparent);
 }
 
 .aaiop-toolbar {
@@ -266,6 +346,16 @@ html.dark .aaiop-banner-gradient {
   border: 1px solid var(--border-hairline);
   color: var(--text-primary);
   border-radius: 0.5rem;
+}
+
+.aaiop-input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.85;
+}
+
+select option {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
 }
 
 .aaiop-input:focus {
@@ -291,9 +381,11 @@ html.dark .aaiop-banner-gradient {
   width: 6px;
   height: 6px;
 }
+
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
   border-radius: 9999px;

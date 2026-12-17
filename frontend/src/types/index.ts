@@ -1,3 +1,35 @@
+export interface TabCatalogItem {
+  key: string;
+  route: string;
+  label: string;
+  group: string;
+  description: string;
+}
+
+export interface RoleTabPolicy {
+  enabled_tabs: string[];
+  detail_permissions: Record<string, boolean>;
+  description?: string;
+}
+
+export interface ManagedEndUser {
+  id: string;
+  display_name: string;
+  email: string;
+  role: string;
+  is_active: boolean;
+  view_all_details: boolean;
+  use_custom_tabs: boolean;
+  enabled_tabs: string[];
+  department: string;
+}
+
+export interface TabAccessPolicyResponse {
+  catalog: TabCatalogItem[];
+  roles: Record<string, RoleTabPolicy>;
+  users: ManagedEndUser[];
+}
+
 export interface UserSession {
   user_id: string;
   email: string;
@@ -7,6 +39,10 @@ export interface UserSession {
   auth_mode: string;
   permissions: string[];
   available_roles: string[];
+  enabled_tabs?: string[];
+  detail_permissions?: Record<string, boolean>;
+  tab_catalog?: TabCatalogItem[];
+  is_active?: boolean;
 }
 
 export interface TenantInfo {

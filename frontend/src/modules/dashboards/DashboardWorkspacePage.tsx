@@ -24,7 +24,7 @@ import { api } from "../../services/api";
 import { useApp } from "../../contexts/AppContext";
 import { EChartPanel } from "../../charts/EChartPanel";
 import { LogsAndTelemetryPanel } from "../../components/common/LogsAndTelemetryPanel";
-import { EmptyState, GridLoadingSkeleton, GridUpdatingBadge, PageHeader } from "../../components/ui/Primitives";
+import { EmptyState, GridLoadingSkeleton, GridUpdatingBadge, PageHeader, TabContentTransition } from "../../components/ui/Primitives";
 import type { ApplicationSummary, AzureResource, Dashboard, DashboardPanel, TelemetryResult } from "../../types";
 
 const ResponsiveGridLayout = WidthProvider(Responsive);
@@ -69,7 +69,7 @@ export function DashboardWorkspacePage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { theme, tenantId, isDemoMode, selectedSubscription, selectedResourceGroup } = useApp();
+  const { theme, tenantId, isDemoMode, selectedSubscription, selectedResourceGroup, isReadOnly } = useApp();
 
   const [dashTab, setDashTab] = useState<"metrics" | "logs" | "telemetry">("metrics");
   const [selectedAppId, setSelectedAppId] = useState<string>(searchParams.get("appId") || "");
@@ -327,7 +327,7 @@ export function DashboardWorkspacePage() {
         action={
           <button
             onClick={() => navigate("/onboarding")}
-            className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700"
+            className="aaiop-btn-primary h-8 px-4"
           >
             Onboard Application
           </button>
@@ -343,7 +343,7 @@ export function DashboardWorkspacePage() {
         subtitle={dashQuery.data?.description || "Dynamic Grafana-inspired Azure Monitor & SRE telemetry workspace."}
         badge={
           isDemoMode ? (
-            <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+            <span className="aaiop-badge-accent rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
               Demo Telemetry
             </span>
           ) : null
@@ -399,7 +399,7 @@ export function DashboardWorkspacePage() {
             <div className="flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 h-8">
               <RefreshCw
                 onClick={() => telemetryQuery.refetch()}
-                className={`h-3.5 w-3.5 cursor-pointer text-[var(--text-muted)] ${telemetryQuery.isFetching ? "animate-spin text-sky-600" : ""}`}
+                className={`h-3.5 w-3.5 cursor-pointer text-[var(--text-muted)] ${telemetryQuery.isFetching ? "animate-spin text-[var(--accent-primary)]" : ""}`}
               />
               <select
                 value={refreshInterval}
@@ -414,47 +414,53 @@ export function DashboardWorkspacePage() {
               </select>
             </div>
 
-            <button
-              onClick={() => setShowAddPanel(true)}
-              className="inline-flex h-8 items-center gap-1 rounded-lg bg-sky-600 px-3 text-xs font-semibold text-white hover:bg-sky-700"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add Panel
-            </button>
+            {!isReadOnly && (
+              <>
+                <button
+                  onClick={() => setShowAddPanel(true)}
+                  className="aaiop-btn-primary h-8 px-3"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Panel
+                </button>
 
-            <button
-              onClick={() => setEditMode((e) => !e)}
-              className={`inline-flex h-8 items-center gap-1 rounded-lg border px-3 text-xs font-medium ${
-                editMode
-                  ? "border-amber-500 bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
-                  : "border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]"
-              }`}
-            >
-              <Edit3 className="h-3.5 w-3.5" />
-              {editMode ? "Editing Layout" : "Edit Layout"}
-            </button>
+                <button
+                  onClick={() => setEditMode((e) => !e)}
+                  className={`inline-flex h-8 items-center gap-1 rounded-lg border px-3 text-xs font-medium ${
+                    editMode
+                      ? "border-amber-500 bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]"
+                  }`}
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  {editMode ? "Editing Layout" : "Edit Layout"}
+                </button>
 
-            <button
-              onClick={handleSaveDashboard}
-              disabled={saving}
-              className="aaiop-card inline-flex h-8 items-center gap-1 px-3 text-xs font-semibold hover:bg-[var(--bg-subtle)]"
-            >
-              <Save className="h-3.5 w-3.5 text-emerald-600" />
-              {saving ? "Saving..." : "Save"}
-            </button>
+                <button
+                  onClick={handleSaveDashboard}
+                  disabled={saving}
+                  className="aaiop-card inline-flex h-8 items-center gap-1 px-3 text-xs font-semibold hover:bg-[var(--bg-subtle)]"
+                >
+                  <Save className="h-3.5 w-3.5 text-emerald-600" />
+                  {saving ? "Saving..." : "Save"}
+                </button>
 
-            <button onClick={handleDuplicate} title="Duplicate Dashboard" className="aaiop-card inline-flex h-8 items-center px-2.5 hover:bg-[var(--bg-subtle)]">
-              <Copy className="h-3.5 w-3.5" />
-            </button>
+                <button onClick={handleDuplicate} title="Duplicate Dashboard" className="aaiop-card inline-flex h-8 items-center px-2.5 hover:bg-[var(--bg-subtle)]">
+                  <Copy className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
             <button onClick={handleExport} title="Export JSON" className="aaiop-card inline-flex h-8 items-center px-2.5 hover:bg-[var(--bg-subtle)]">
               <Download className="h-3.5 w-3.5" />
             </button>
             <button onClick={() => setShowHistory((h) => !h)} title="Version History" className="aaiop-card inline-flex h-8 items-center px-2.5 hover:bg-[var(--bg-subtle)]">
               <History className="h-3.5 w-3.5" />
             </button>
-            <button onClick={handleDeleteDashboard} title="Delete Dashboard" className="aaiop-card inline-flex h-8 items-center px-2.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40">
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+            {!isReadOnly && (
+              <button onClick={handleDeleteDashboard} title="Delete Dashboard" className="aaiop-card inline-flex h-8 items-center px-2.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         }
       />
@@ -468,7 +474,7 @@ export function DashboardWorkspacePage() {
         return (
           <div className="aaiop-banner-gradient flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-4">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-sky-700 dark:text-sky-300">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent-primary)]">
                 <UserCheck className="h-3.5 w-3.5" />
                 Owner Reference:
               </span>
@@ -558,7 +564,7 @@ export function DashboardWorkspacePage() {
               onClick={() => setDashTab(tab.id)}
               className={`inline-flex items-center gap-1.5 rounded-t-lg border px-3 py-2 font-semibold transition-all ${
                 active
-                  ? "border-[var(--border-hairline)] border-b-transparent bg-[var(--bg-surface)] text-sky-600 shadow-xs dark:text-sky-400"
+                  ? "border-[var(--border-hairline)] border-b-transparent bg-[var(--bg-surface)] text-[var(--accent-primary)] shadow-xs"
                   : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -571,10 +577,19 @@ export function DashboardWorkspacePage() {
         <GridUpdatingBadge active={telemetryQuery.isFetching || dashQuery.isFetching} label="Refreshing panels..." />
       </div>
 
-      {dashTab === "metrics" && dashQuery.isLoading && (
-        <GridLoadingSkeleton variant="charts" count={6} />
-      )}
-
+      <TabContentTransition
+        tabKey={dashTab}
+        isLoading={dashTab === "metrics" && dashQuery.isLoading}
+        variant="charts"
+        count={dashTab === "metrics" ? 6 : 2}
+        label={
+          dashTab === "logs"
+            ? "Loading application logs & traces..."
+            : dashTab === "telemetry"
+            ? "Loading telemetry explorer..."
+            : "Loading dashboard panels..."
+        }
+      >
       {dashTab === "metrics" && !dashQuery.isLoading && (
         <ResponsiveGridLayout
           className="layout"
@@ -582,8 +597,8 @@ export function DashboardWorkspacePage() {
           breakpoints={{ lg: 1100, md: 820, sm: 540, xs: 0 }}
           cols={{ lg: 12, md: 12, sm: 6, xs: 4 }}
           rowHeight={56}
-          isDraggable={editMode}
-          isResizable={editMode}
+          isDraggable={!isReadOnly && editMode}
+          isResizable={!isReadOnly && editMode}
           onLayoutChange={handleLayoutChange}
           draggableHandle=".panel-drag-handle"
         >
@@ -592,7 +607,7 @@ export function DashboardWorkspacePage() {
             return (
               <div key={panel.id} className="aaiop-card flex flex-col overflow-hidden p-3">
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <div className={`min-w-0 flex-1 ${editMode ? "panel-drag-handle cursor-move" : ""}`}>
+                  <div className={`min-w-0 flex-1 ${!isReadOnly && editMode ? "panel-drag-handle cursor-move" : ""}`}>
                     <div className="truncate text-xs font-semibold text-[var(--text-primary)]">{panel.title}</div>
                     <div className="truncate text-[10px] text-[var(--text-muted)]">
                       {panel.row_group} • {panel.metric_name}
@@ -601,12 +616,12 @@ export function DashboardWorkspacePage() {
                   <div className="flex items-center gap-1">
                     <button
                       onClick={() => setDrillPanel(panel)}
-                      className="rounded px-1.5 py-0.5 text-[10px] font-medium text-sky-600 hover:bg-[var(--bg-subtle)]"
+                      className="rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-primary)] hover:bg-[var(--bg-subtle)]"
                       title="Drill down"
                     >
                       Inspect
                     </button>
-                    {editMode && (
+                    {!isReadOnly && editMode && (
                       <>
                         <button
                           onClick={() => handleClonePanel(panel.id)}
@@ -658,7 +673,7 @@ export function DashboardWorkspacePage() {
             <div className="aaiop-card p-3.5">
               <div className="text-[11px] font-medium text-[var(--text-muted)]">Dashboard Panels</div>
               <div className="mt-1 text-xl font-bold text-[var(--text-primary)]">{draftPanels.length}</div>
-              <div className="text-[11px] text-sky-600">Window: {timeRange}</div>
+              <div className="text-[11px] font-medium text-[var(--accent-primary)]">Window: {timeRange}</div>
             </div>
             <div className="aaiop-card p-3.5">
               <div className="text-[11px] font-medium text-[var(--text-muted)]">Live Metric Streams</div>
@@ -721,6 +736,7 @@ export function DashboardWorkspacePage() {
           </div>
         </div>
       )}
+      </TabContentTransition>
 
       {/* Add Panel Wizard Modal */}
       {showAddPanel && (
@@ -861,7 +877,7 @@ export function DashboardWorkspacePage() {
               <button onClick={() => setShowAddPanel(false)} className="aaiop-card px-3.5 py-1.5 text-xs font-medium">
                 Cancel
               </button>
-              <button onClick={handleAddPanel} className="rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-700">
+              <button onClick={handleAddPanel} className="aaiop-btn-primary h-8 px-4">
                 Save Panel
               </button>
             </div>

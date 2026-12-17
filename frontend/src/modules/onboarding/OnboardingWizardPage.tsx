@@ -305,7 +305,7 @@ export function OnboardingWizardPage() {
                 onClick={() => (idx <= step || discoveryJob !== null) && setStep(idx)}
                 className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   active
-                    ? "bg-sky-600 text-white"
+                    ? "bg-[var(--accent-solid)] text-white shadow-xs"
                     : done
                     ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
                     : "text-[var(--text-muted)]"
@@ -379,7 +379,7 @@ export function OnboardingWizardPage() {
                               setSubDropdownOpen(false);
                             }}
                             className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs hover:bg-[var(--bg-subtle)] ${
-                              selected ? "bg-sky-50 dark:bg-sky-950/40" : ""
+                              selected ? "bg-[var(--accent-soft)]/70" : ""
                             }`}
                           >
                             <div>
@@ -403,7 +403,7 @@ export function OnboardingWizardPage() {
                     return (
                       <span
                         key={sid}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-sky-100 px-3 py-1 text-xs font-medium text-sky-800 dark:bg-sky-950 dark:text-sky-200"
+                        className="aaiop-badge-accent inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium"
                       >
                         <span>{subObj ? `${subObj.display_name} (${sid.slice(0, 8)}…)` : sid}</span>
                         <button type="button" onClick={() => toggleSub(sid)} className="hover:text-rose-600">
@@ -430,14 +430,14 @@ export function OnboardingWizardPage() {
                         }}
                         className={`cursor-pointer rounded-lg border p-3 transition-colors ${
                           selected
-                            ? "border-sky-500 bg-sky-50/70 dark:bg-sky-950/30"
+                            ? "border-[var(--accent-primary)] bg-[var(--accent-soft)]/65"
                             : "border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <div className="flex items-center gap-2 text-xs font-semibold">
-                              <input type="checkbox" checked={selected} readOnly className="h-3.5 w-3.5 accent-sky-600" />
+                              <input type="checkbox" checked={selected} readOnly className="h-3.5 w-3.5 accent-[var(--accent-primary)]" />
                               <span>{sub.display_name}</span>
                             </div>
                             <div className="mt-1 pl-5 font-mono text-[11px] text-[var(--text-muted)]">{sub.subscription_id}</div>
@@ -502,14 +502,14 @@ export function OnboardingWizardPage() {
                             setRgDropdownOpen(false);
                           }}
                           className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs hover:bg-[var(--bg-subtle)] ${
-                            selected ? "bg-sky-50 dark:bg-sky-950/40" : ""
+                            selected ? "bg-[var(--accent-soft)]/70" : ""
                           }`}
                         >
                           <div>
                             <div className="font-semibold">{rg.name}</div>
                             <div className="text-[10px] text-[var(--text-muted)]">{rg.location} • {rg.resource_count} resources</div>
                           </div>
-                          {selected && <Check className="h-3.5 w-3.5 text-sky-600" />}
+                          {selected && <Check className="h-3.5 w-3.5 text-[var(--accent-primary)]" />}
                         </button>
                       );
                     })}
@@ -521,7 +521,7 @@ export function OnboardingWizardPage() {
                           setRgSearch("");
                           setRgDropdownOpen(false);
                         }}
-                        className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs text-sky-600 hover:bg-[var(--bg-subtle)]"
+                        className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs text-[var(--accent-primary)] hover:bg-[var(--bg-subtle)]"
                       >
                         <span>Use typed resource group: <strong>{rgSearch.trim()}</strong></span>
                         <span>Press Enter</span>
@@ -536,7 +536,7 @@ export function OnboardingWizardPage() {
                   {selectedRgs.map((name) => (
                     <span
                       key={name}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-sky-100 px-2.5 py-1 text-xs font-medium text-sky-800 dark:bg-sky-950 dark:text-sky-200"
+                      className="aaiop-badge-accent inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
                     >
                       {name}
                       <button type="button" onClick={() => toggleRg(name)} className="hover:text-rose-600">
@@ -561,7 +561,7 @@ export function OnboardingWizardPage() {
                         onClick={() => toggleRg(rg.name)}
                         className={`cursor-pointer rounded-lg border p-3 transition-colors ${
                           selected
-                            ? "border-sky-500 bg-sky-50/70 dark:bg-sky-950/30"
+                            ? "border-[var(--accent-primary)] bg-[var(--accent-soft)]/65"
                             : "border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
                         }`}
                       >
@@ -572,7 +572,7 @@ export function OnboardingWizardPage() {
                               {rg.location} • {rg.resource_count} resources
                             </div>
                           </div>
-                          <input type="checkbox" checked={selected} readOnly className="h-4 w-4 shrink-0 accent-sky-600" />
+                          <input type="checkbox" checked={selected} readOnly className="h-4 w-4 shrink-0 accent-[var(--accent-primary)]" />
                         </div>
                       </div>
                     );
@@ -586,7 +586,7 @@ export function OnboardingWizardPage() {
               <button
                 type="button"
                 onClick={() => setShowMeta((v) => !v)}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-600 hover:underline"
+                className="aaiop-link inline-flex items-center gap-1.5 text-xs"
               >
                 {showMeta ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                 Optional: Customize Application Name, Owners & SLA (auto-filled from Resource Group if omitted)
@@ -672,13 +672,13 @@ export function OnboardingWizardPage() {
                   disabled={selectedSubs.length === 0 || selectedRgs.length === 0 || fetching || quickCompleting}
                   className="aaiop-card inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold hover:bg-[var(--bg-surface)] disabled:opacity-40"
                 >
-                  {fetching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5 text-sky-600" />}
+                  {fetching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5 text-[var(--accent-primary)]" />}
                   {fetching ? "Fetching Data..." : "Fetch Data & Review"}
                 </button>
                 <button
                   onClick={handleFetchAndComplete}
                   disabled={selectedSubs.length === 0 || selectedRgs.length === 0 || fetching || quickCompleting}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-40"
+                  className="aaiop-btn-primary h-9 px-4 disabled:opacity-40"
                 >
                   {quickCompleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}
                   {quickCompleting ? "Fetching & Completing..." : "Fetch & Complete Onboarding"}
@@ -700,7 +700,7 @@ export function OnboardingWizardPage() {
               <button
                 onClick={handleCompleteOnboarding}
                 disabled={submitting}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                className="aaiop-btn-primary h-8 px-3.5"
               >
                 <Rocket className="h-3.5 w-3.5" />
                 Complete & Generate Dashboard
@@ -714,8 +714,8 @@ export function OnboardingWizardPage() {
                   onClick={() => setCategoryFilter(cat)}
                   className={`rounded-full border px-3 py-1 text-xs font-medium ${
                     categoryFilter === cat
-                      ? "border-sky-500 bg-sky-600 text-white"
-                      : "border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)]"
+                      ? "border-[var(--accent-solid)] bg-[var(--accent-solid)] text-white"
+                      : "border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                   }`}
                 >
                   {cat} {cat !== "ALL" ? `(${discoveryJob?.category_breakdown[cat] ?? 0})` : `(${discoveredResources.length})`}
@@ -823,7 +823,7 @@ export function OnboardingWizardPage() {
                 onClick={runFetchDiscoveryAndMappings}
                 className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)]"
               >
-                <Sparkles className="h-3.5 w-3.5 text-sky-600" />
+                <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
                 Refresh Mappings
               </button>
             </div>
@@ -865,11 +865,11 @@ export function OnboardingWizardPage() {
                           type="checkbox"
                           checked={m.is_shared}
                           onChange={(e) => updateMappingRow(idx, { is_shared: e.target.checked })}
-                          className="accent-sky-600"
+                          className="accent-[var(--accent-primary)]"
                         />
                       </td>
                       <td className="px-3 py-2">
-                        <div className="font-semibold text-sky-600 tabular-nums">{Math.round(m.confidence_score * 100)}%</div>
+                        <div className="font-semibold text-[var(--accent-primary)] tabular-nums">{Math.round(m.confidence_score * 100)}%</div>
                         <div className="text-[11px] text-[var(--text-muted)]">{m.evidence[0]}</div>
                       </td>
                       <td className="px-3 py-2"><StatusBadge status={m.mapping_status} /></td>
@@ -926,9 +926,9 @@ export function OnboardingWizardPage() {
                   <div>Mapped Resources: <strong>{mappings.filter((m) => m.mapping_status === "approved").length}</strong></div>
                 </div>
               </div>
-              <div className="rounded-lg bg-sky-50 p-4 dark:bg-sky-950/30">
-                <div className="font-semibold text-sky-700 dark:text-sky-300">Auto-Generated Outputs</div>
-                <ul className="mt-2 list-disc space-y-1 pl-4 text-sky-900 dark:text-sky-200">
+              <div className="aaiop-banner-gradient p-4">
+                <div className="font-semibold text-[var(--accent-primary)]">Auto-Generated Outputs</div>
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-[var(--text-secondary)]">
                   <li>Portfolio entry & component mappings</li>
                   <li>Architecture topology graph</li>
                   <li>Dedicated Grafana-style dashboard</li>
@@ -939,7 +939,7 @@ export function OnboardingWizardPage() {
               <button
                 onClick={handleCompleteOnboarding}
                 disabled={submitting}
-                className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-60"
+                className="aaiop-btn-primary h-10 px-5 disabled:opacity-60"
               >
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
                 {submitting ? "Completing..." : "Complete Onboarding & Open Dashboard"}
@@ -963,7 +963,7 @@ export function OnboardingWizardPage() {
         {step > 0 && step < STEPS.length - 1 && (
           <button
             onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700"
+            className="aaiop-btn-primary h-9 px-4"
           >
             Next Step
             <ChevronRight className="h-4 w-4" />

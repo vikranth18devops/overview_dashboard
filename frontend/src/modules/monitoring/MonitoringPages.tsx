@@ -4,7 +4,7 @@ import { Cpu, Database, LayoutGrid, List } from "lucide-react";
 import { api } from "../../services/api";
 import { useApp } from "../../contexts/AppContext";
 import { EChartPanel } from "../../charts/EChartPanel";
-import { EmptyState, GridLoadingSkeleton, GridUpdatingBadge, PageHeader, StatusBadge } from "../../components/ui/Primitives";
+import { EmptyState, GridLoadingSkeleton, GridUpdatingBadge, PageHeader, StatusBadge, TabContentTransition } from "../../components/ui/Primitives";
 import { ScopeRequiredPrompt, ScopeSelectorBar } from "../../components/common/ScopeSelectorBar";
 import { LogsAndTelemetryPanel } from "../../components/common/LogsAndTelemetryPanel";
 import type { TelemetryResult } from "../../types";
@@ -84,7 +84,7 @@ export function InfrastructureMonitoringPage() {
                 onClick={() => setInfraTab("metrics")}
                 className={`border-b-2 px-3.5 py-2 font-semibold transition-colors ${
                   infraTab === "metrics"
-                    ? "border-sky-600 text-sky-600 dark:text-sky-400"
+                    ? "border-[var(--accent-primary)] text-[var(--accent-primary)]"
                     : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -94,7 +94,7 @@ export function InfrastructureMonitoringPage() {
                 onClick={() => setInfraTab("logs")}
                 className={`border-b-2 px-3.5 py-2 font-semibold transition-colors ${
                   infraTab === "logs"
-                    ? "border-sky-600 text-sky-600 dark:text-sky-400"
+                    ? "border-[var(--accent-primary)] text-[var(--accent-primary)]"
                     : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -103,6 +103,12 @@ export function InfrastructureMonitoringPage() {
             </div>
           </div>
 
+          <TabContentTransition
+            tabKey={infraTab}
+            variant={infraTab === "logs" ? "charts" : infraView === "matrix" ? "table" : "charts"}
+            count={infraTab === "logs" ? 2 : 6}
+            label={infraTab === "logs" ? "Loading diagnostic logs & traces..." : "Loading metric charts..."}
+          >
           {infraTab === "logs" ? (
             <LogsAndTelemetryPanel
               subscriptionId={subscriptionId}
@@ -120,8 +126,8 @@ export function InfrastructureMonitoringPage() {
                       onClick={() => setCategory(cat)}
                       className={`inline-flex h-8 items-center rounded-full border px-3.5 text-xs font-medium transition-colors ${
                         category === cat
-                          ? "border-sky-500 bg-sky-600 text-white shadow-xs"
-                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]"
+                          ? "border-[var(--accent-solid)] bg-[var(--accent-solid)] text-white shadow-xs"
+                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                       }`}
                     >
                       {cat}
@@ -133,13 +139,13 @@ export function InfrastructureMonitoringPage() {
                   <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5">
                     <button
                       onClick={() => setInfraView("cards")}
-                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium ${infraView === "cards" ? "bg-[var(--bg-surface)] text-indigo-600 shadow-xs" : "text-[var(--text-muted)]"}`}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${infraView === "cards" ? "bg-[var(--bg-surface)] text-[var(--accent-primary)] shadow-xs" : "text-[var(--text-muted)]"}`}
                     >
                       <LayoutGrid className="h-3 w-3" /> Charts
                     </button>
                     <button
                       onClick={() => setInfraView("matrix")}
-                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium ${infraView === "matrix" ? "bg-[var(--bg-surface)] text-indigo-600 shadow-xs" : "text-[var(--text-muted)]"}`}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${infraView === "matrix" ? "bg-[var(--bg-surface)] text-[var(--accent-primary)] shadow-xs" : "text-[var(--text-muted)]"}`}
                     >
                       <List className="h-3 w-3" /> Matrix
                     </button>
@@ -192,7 +198,7 @@ export function InfrastructureMonitoringPage() {
                   <div className="mb-2 flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 text-sm font-semibold">
-                        <Cpu className="h-3.5 w-3.5 text-sky-600" />
+                        <Cpu className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
                         <span className="truncate">{item.name}</span>
                       </div>
                       <div className="truncate text-[11px] text-[var(--text-muted)]">
@@ -231,6 +237,7 @@ export function InfrastructureMonitoringPage() {
           )}
             </>
           )}
+          </TabContentTransition>
         </>
       )}
     </div>
@@ -320,7 +327,7 @@ export function DatabaseIntelligencePage() {
                 onClick={() => setDbTab(t.id)}
                 className={`border-b-2 px-3.5 py-2 font-semibold transition-colors ${
                   dbTab === t.id
-                    ? "border-indigo-600 text-indigo-600 dark:text-indigo-400"
+                    ? "border-[var(--accent-primary)] text-[var(--accent-primary)]"
                     : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -329,6 +336,18 @@ export function DatabaseIntelligencePage() {
             ))}
           </div>
 
+          <TabContentTransition
+            tabKey={dbTab}
+            variant={dbTab === "matrix" ? "table" : "charts"}
+            count={3}
+            label={
+              dbTab === "logs"
+                ? "Loading database logs & traces..."
+                : dbTab === "matrix"
+                ? "Loading database inventory matrix..."
+                : "Loading database telemetry cards..."
+            }
+          >
           {dbTab === "logs" ? (
             <LogsAndTelemetryPanel
               subscriptionId={subscriptionId}
@@ -373,7 +392,7 @@ export function DatabaseIntelligencePage() {
             <div key={dbItem.id} className="aaiop-card animate-fade-in p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <div className="rounded-lg bg-indigo-50 p-2 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300">
+                  <div className="rounded-lg bg-[var(--accent-soft)] p-2 text-[var(--accent-primary)]">
                     <Database className="h-4 w-4" />
                   </div>
                   <div>
@@ -478,6 +497,7 @@ export function DatabaseIntelligencePage() {
           ))}
         </div>
           )}
+          </TabContentTransition>
         </>
       )}
     </div>

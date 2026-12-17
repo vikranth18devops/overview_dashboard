@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 export function AnimatedNumber({
   value,
@@ -66,7 +66,7 @@ export function StatusBadge({ status }: { status: string }) {
     cls = "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/60";
     pulse = ["critical", "critical risk", "critical — expired", "unhealthy", "fired"].includes(s);
   } else if (["demo", "high", "sev-2"].includes(s)) {
-    cls = "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800/60";
+    cls = "aaiop-badge-accent";
   }
 
   return (
@@ -140,6 +140,13 @@ export function KpiTile({
     danger: "bg-rose-500/80",
     accent: "bg-[var(--accent-primary)]",
   };
+  const topStripMap = {
+    neutral: "from-slate-300 to-slate-400 dark:from-slate-600 dark:to-slate-500",
+    good: "from-emerald-400 to-teal-500",
+    warn: "from-amber-400 to-orange-500",
+    danger: "from-rose-500 to-pink-500",
+    accent: "from-[var(--accent-primary)] to-[var(--accent-secondary)]",
+  };
 
   if (loading) {
     return (
@@ -160,14 +167,14 @@ export function KpiTile({
   }
 
   return (
-    <div className="aaiop-card aaiop-card-hover animate-fade-in flex h-full flex-col justify-between p-4">
-      <div className="flex items-center justify-between gap-2 text-xs font-medium text-[var(--text-muted)]">
-        <span className="truncate">{label}</span>
-        {icon && <span className={`shrink-0 rounded-lg p-1.5 ${iconBoxMap[tone]}`}>{icon}</span>}
+    <div className="aaiop-card aaiop-card-hover animate-fade-in relative flex h-full flex-col justify-between overflow-hidden p-4">
+      <div className="flex items-start justify-between gap-2 text-xs font-medium text-[var(--text-muted)]">
+        <span className="truncate pt-0.5">{label}</span>
+        {icon && <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${iconBoxMap[tone]}`}>{icon}</span>}
       </div>
-      <div className="mt-2.5 flex items-end justify-between gap-2">
+      <div className="mt-2 flex items-end justify-between gap-2">
         <div className="min-w-0">
-          <div className={`text-2xl font-semibold tracking-tight tabular-nums ${accentMap[tone]}`}>
+          <div className={`text-2xl font-bold tracking-tight tabular-nums ${accentMap[tone]}`}>
             {typeof value === "number" ? <AnimatedNumber value={value} /> : value}
           </div>
           {hint && <div className="mt-1 truncate text-xs text-[var(--text-muted)]">{hint}</div>}
@@ -197,7 +204,7 @@ export function GridLoadingSkeleton({
 }) {
   if (variant === "kpi") {
     return (
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="stagger-grid grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: count }).map((_, i) => (
           <KpiTile key={i} label="" value="" loading />
         ))}
@@ -207,7 +214,7 @@ export function GridLoadingSkeleton({
 
   if (variant === "charts") {
     return (
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="stagger-grid grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {Array.from({ length: count }).map((_, i) => (
           <div key={i} className="aaiop-card p-4">
             <div className="mb-3 flex items-center justify-between">
@@ -278,6 +285,58 @@ export function GridUpdatingBadge({ active, label = "Refreshing grid telemetry..
     <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary)]">
       <span className="h-2 w-2 animate-ping rounded-full bg-[var(--accent-primary)]" />
       <span>{label}</span>
+    </div>
+  );
+}
+
+export function TabContentTransition({
+  tabKey,
+  isLoading = false,
+  variant = "charts",
+  count = 3,
+  durationMs = 260,
+  label = "Loading tab view...",
+  children,
+}: {
+  tabKey: string;
+  isLoading?: boolean;
+  variant?: "kpi" | "charts" | "cards" | "table";
+  count?: number;
+  durationMs?: number;
+  label?: string;
+  children: React.ReactNode;
+}) {
+  const prevTabRef = useRef<string>(tabKey);
+  const [switching, setSwitching] = useState(false);
+
+  useEffect(() => {
+    if (prevTabRef.current === tabKey) return;
+    prevTabRef.current = tabKey;
+    setSwitching(true);
+    const timer = setTimeout(() => setSwitching(false), durationMs);
+    return () => clearTimeout(timer);
+  }, [tabKey, durationMs]);
+
+  if (switching || isLoading) {
+    return (
+      <div className="space-y-4 animate-fade-in">
+        <div className="aaiop-card flex items-center justify-between gap-3 px-4 py-2.5">
+          <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent-primary)]">
+            <span className="h-2 w-2 animate-ping rounded-full bg-[var(--accent-primary)]" />
+            <span>{label}</span>
+          </div>
+          <div className="w-40 sm:w-56">
+            <div className="aaiop-tab-progress-bar" />
+          </div>
+        </div>
+        <GridLoadingSkeleton variant={variant} count={count} />
+      </div>
+    );
+  }
+
+  return (
+    <div key={tabKey} className="animate-tab-enter">
+      {children}
     </div>
   );
 }

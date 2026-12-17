@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, Check, Download, Plus, Send, X } from "lucide-react";
 import { api } from "../../services/api";
@@ -8,7 +9,7 @@ import { PaginationBar, usePagination } from "../../components/ui/Pagination";
 import type { ApplicationSummary } from "../../types";
 
 export function AlertsIncidentsPage() {
-  const { tenantId } = useApp();
+  const { tenantId, isReadOnly } = useApp();
   const queryClient = useQueryClient();
   const [showIncModal, setShowIncModal] = useState(false);
   const [incForm, setIncForm] = useState({ title: "", description: "", severity: "SEV-2", assigned_to: "SRE On-Call" });
@@ -63,10 +64,12 @@ export function AlertsIncidentsPage() {
         actions={
           <div className="flex items-center gap-2">
             <GridUpdatingBadge active={alertsQuery.isFetching || incQuery.isFetching} label="Refreshing alerts..." />
-            <button onClick={() => setShowIncModal(true)} className="aaiop-btn-primary">
-              <Plus className="h-3.5 w-3.5" />
-              <span>Create Incident</span>
-            </button>
+            {!isReadOnly && (
+              <button onClick={() => setShowIncModal(true)} className="aaiop-btn-primary">
+                <Plus className="h-3.5 w-3.5" />
+                <span>Create Incident</span>
+              </button>
+            )}
           </div>
         }
       />
@@ -119,12 +122,12 @@ export function AlertsIncidentsPage() {
               </div>
               <div className="flex items-center gap-2">
                 <StatusBadge status={a.status} />
-                {a.status === "Fired" && (
+                {a.status === "Fired" && !isReadOnly && (
                   <button onClick={() => handleAck(a.id)} className="rounded border border-[var(--border-hairline)] px-2.5 py-1 hover:bg-[var(--bg-subtle)]">
                     Acknowledge
                   </button>
                 )}
-                {a.status !== "Resolved" && (
+                {a.status !== "Resolved" && !isReadOnly && (
                   <button onClick={() => handleResolveAlert(a.id)} className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 font-medium text-white">
                     <Check className="h-3 w-3" /> Resolve
                   </button>
@@ -161,10 +164,12 @@ export function AlertsIncidentsPage() {
                 <td className="px-4 py-2.5 tabular-nums">{i.mttr_minutes ? `${i.mttr_minutes}m` : "—"}</td>
                 <td className="px-4 py-2.5"><StatusBadge status={i.status} /></td>
                 <td className="px-4 py-2.5">
-                  {i.status !== "Resolved" && (
+                  {i.status !== "Resolved" && !isReadOnly ? (
                     <button onClick={() => handleResolveIncident(i.id)} className="rounded border border-[var(--border-hairline)] px-2.5 py-1 hover:bg-[var(--bg-subtle)]">
                       Resolve
                     </button>
+                  ) : (
+                    <span className="text-[11px] text-[var(--text-muted)]">View Only</span>
                   )}
                 </td>
               </tr>
@@ -201,7 +206,7 @@ export function AlertsIncidentsPage() {
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button onClick={() => setShowIncModal(false)} className="aaiop-card px-3 py-1.5">Cancel</button>
-              <button onClick={handleCreateIncident} className="rounded-lg bg-sky-600 px-3.5 py-1.5 font-semibold text-white">Create</button>
+              <button onClick={handleCreateIncident} className="aaiop-btn-primary h-8 px-3.5">Create</button>
             </div>
           </div>
         </div>
@@ -353,7 +358,7 @@ export function AiAssistantPage() {
           <button
             key={q}
             onClick={() => sendQuestion(q)}
-            className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-medium hover:border-sky-400 hover:text-sky-600"
+            className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-medium transition-colors hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
           >
             {q}
           </button>
@@ -367,12 +372,12 @@ export function AiAssistantPage() {
               <div
                 className={`max-w-2xl whitespace-pre-wrap rounded-xl px-3.5 py-2.5 ${
                   m.role === "user"
-                    ? "bg-sky-600 text-white"
+                    ? "bg-[var(--accent-solid)] text-white"
                     : "border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
                 }`}
               >
                 {m.role === "assistant" && (
-                  <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase text-sky-600 dark:text-sky-400">
+                  <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase text-[var(--accent-primary)]">
                     <Bot className="h-3.5 w-3.5" /> AAIOP Grounded Assistant
                   </div>
                 )}
@@ -401,7 +406,7 @@ export function AiAssistantPage() {
           <button
             type="submit"
             disabled={loading}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-sky-600 px-4 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+            className="aaiop-btn-primary h-9 px-4 disabled:opacity-50"
           >
             <Send className="h-3.5 w-3.5" />
             Ask
@@ -441,7 +446,7 @@ export function ReportsPage() {
         title="Executive & SRE Reports"
         subtitle="Exportable application reliability, cost, security, and inventory summaries."
         actions={
-          <button onClick={exportCsv} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white">
+          <button onClick={exportCsv} className="aaiop-btn-primary h-8 px-3.5">
             <Download className="h-3.5 w-3.5" />
             Export Portfolio CSV
           </button>
@@ -552,10 +557,10 @@ export function AuditLogsPage() {
               <tr
                 key={l.id}
                 onClick={() => setSelectedAudit(l)}
-                className="cursor-pointer transition-colors hover:bg-sky-50/70 dark:hover:bg-sky-950/30"
+                className="aaiop-row-hover cursor-pointer"
               >
                 <td className="px-4 py-2.5 text-[var(--text-muted)]">{new Date(l.created_at).toLocaleString()}</td>
-                <td className="px-4 py-2.5 font-medium text-sky-700 dark:text-sky-400">{l.actor_email}</td>
+                <td className="px-4 py-2.5 font-medium text-[var(--accent-primary)]">{l.actor_email}</td>
                 <td className="px-4 py-2.5">{l.actor_role}</td>
                 <td className="px-4 py-2.5 font-mono text-[11px]">{l.action}</td>
                 <td className="px-4 py-2.5">{l.entity_type}</td>
@@ -658,7 +663,8 @@ export function AuditLogsPage() {
 }
 
 export function PlatformSettingsPage() {
-  const { tenantId, theme, setTheme, mockDataEnabled, mockDataInfo, toggleMockData, togglingMockData } = useApp();
+  const { tenantId, theme, setTheme, mockDataEnabled, mockDataInfo, toggleMockData, togglingMockData, isReadOnly } = useApp();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ name: "", channel_type: "teams", target: "" });
 
@@ -676,7 +682,19 @@ export function PlatformSettingsPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Platform Settings" subtitle="Configure mock data mode, UI theme preferences, notification channels, and discovery policies." />
+      <PageHeader
+        title="Platform Settings"
+        subtitle="Configure mock data mode, UI theme preferences, notification channels, and discovery policies."
+        actions={
+          <button
+            type="button"
+            onClick={() => navigate("/admin/access")}
+            className="aaiop-btn-primary h-8 px-3"
+          >
+            Admin Access & Tab Visibility →
+          </button>
+        }
+      />
 
       <div className="aaiop-card p-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -698,38 +716,46 @@ export function PlatformSettingsPage() {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={togglingMockData}
-              onClick={() => toggleMockData(true)}
-              className={`rounded-lg border px-3.5 py-2 font-semibold transition-colors ${
-                mockDataEnabled
-                  ? "border-sky-500 bg-sky-600 text-white"
-                  : "border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)]"
-              }`}
-            >
-              Enable Mock Data
-            </button>
-            <button
-              type="button"
-              disabled={togglingMockData}
-              onClick={() => toggleMockData(false)}
-              className={`rounded-lg border px-3.5 py-2 font-semibold transition-colors ${
-                !mockDataEnabled
-                  ? "border-slate-500 bg-slate-700 text-white"
-                  : "border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)]"
-              }`}
-            >
-              Disable Mock Data
-            </button>
-            <button
-              type="button"
-              disabled={togglingMockData}
-              onClick={() => toggleMockData(true, true)}
-              className="rounded-lg border border-[var(--border-hairline)] px-3.5 py-2 font-medium hover:bg-[var(--bg-subtle)]"
-            >
-              Reseed Mock Data
-            </button>
+            {isReadOnly ? (
+              <span className="rounded-md bg-[var(--bg-subtle)] px-3 py-1.5 font-medium text-[var(--text-muted)]">
+                Read-Only: Admin required to toggle mock data
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={togglingMockData}
+                  onClick={() => toggleMockData(true)}
+                  className={`rounded-lg border px-3.5 py-2 font-semibold transition-colors ${
+                    mockDataEnabled
+                      ? "border-[var(--accent-solid)] bg-[var(--accent-solid)] text-white"
+                      : "border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                  }`}
+                >
+                  Enable Mock Data
+                </button>
+                <button
+                  type="button"
+                  disabled={togglingMockData}
+                  onClick={() => toggleMockData(false)}
+                  className={`rounded-lg border px-3.5 py-2 font-semibold transition-colors ${
+                    !mockDataEnabled
+                      ? "border-slate-500 bg-slate-700 text-white"
+                      : "border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)]"
+                  }`}
+                >
+                  Disable Mock Data
+                </button>
+                <button
+                  type="button"
+                  disabled={togglingMockData}
+                  onClick={() => toggleMockData(true, true)}
+                  className="rounded-lg border border-[var(--border-hairline)] px-3.5 py-2 font-medium hover:bg-[var(--bg-subtle)]"
+                >
+                  Reseed Mock Data
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -741,15 +767,15 @@ export function PlatformSettingsPage() {
           <div className="flex gap-2">
             <button
               onClick={() => setTheme("light")}
-              className={`rounded-lg border px-4 py-2 font-semibold ${theme === "light" ? "border-sky-500 bg-sky-50 text-sky-700" : "border-[var(--border-hairline)]"}`}
+              className={`rounded-lg border px-4 py-2 font-semibold transition-colors ${theme === "light" ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]" : "border-[var(--border-hairline)]"}`}
             >
-              Crisp Cloud Light (Default)
+              DropX Light (Default)
             </button>
             <button
               onClick={() => setTheme("dark")}
-              className={`rounded-lg border px-4 py-2 font-semibold ${theme === "dark" ? "border-sky-500 bg-sky-950 text-sky-300" : "border-[var(--border-hairline)]"}`}
+              className={`rounded-lg border px-4 py-2 font-semibold transition-colors ${theme === "dark" ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]" : "border-[var(--border-hairline)]"}`}
             >
-              Grafana Dark Mode
+              DropX Dark Mode
             </button>
           </div>
         </div>
@@ -767,19 +793,23 @@ export function PlatformSettingsPage() {
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Channel name" className="aaiop-input h-8 px-2" />
-            <select value={form.channel_type} onChange={(e) => setForm({ ...form, channel_type: e.target.value })} className="aaiop-input h-8 px-2">
-              <option value="teams">Teams</option>
-              <option value="slack">Slack</option>
-              <option value="email">Email</option>
-              <option value="webhook">Webhook</option>
-            </select>
-            <input value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} placeholder="Webhook URL or email" className="aaiop-input h-8 px-2" />
-          </div>
-          <button onClick={handleAddChannel} className="mt-2.5 rounded-lg bg-sky-600 px-3 py-1.5 font-semibold text-white">
-            Add Notification Channel
-          </button>
+          {!isReadOnly && (
+            <>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Channel name" className="aaiop-input h-8 px-2" />
+                <select value={form.channel_type} onChange={(e) => setForm({ ...form, channel_type: e.target.value })} className="aaiop-input h-8 px-2">
+                  <option value="teams">Teams</option>
+                  <option value="slack">Slack</option>
+                  <option value="email">Email</option>
+                  <option value="webhook">Webhook</option>
+                </select>
+                <input value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} placeholder="Webhook URL or email" className="aaiop-input h-8 px-2" />
+              </div>
+              <button onClick={handleAddChannel} className="aaiop-btn-primary mt-2.5 h-8 px-3">
+                Add Notification Channel
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

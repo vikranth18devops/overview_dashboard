@@ -98,22 +98,28 @@ def run_discovery_job(
             assert connection is not None
             raw_rows = AzureClientFactory.query_resource_graph(connection, subscription_ids, resource_groups)
             for row in raw_rows:
+                rid = row.get("id") or ""
+                rname = row.get("name") or (rid.split("/")[-1] if rid else "unknown")
+                rtype = row.get("type") or "Unknown"
+                rsub = row.get("subscriptionId") or (subscription_ids[0] if subscription_ids else "")
+                rrg = row.get("resourceGroup") or ""
+                rloc = row.get("location") or "global"
                 try:
                     detail = AzureClientFactory.fetch_arm_resource_detail(
                         connection,
-                        row.get("subscriptionId", subscription_ids[0]),
-                        row["id"],
+                        rsub,
+                        rid,
                     )
                     sku_obj = detail.get("sku") or row.get("sku") or {}
                     sku_name = sku_obj.get("name") if isinstance(sku_obj, dict) else str(sku_obj or "")
                     raw_resources.append(
                         {
-                            "azure_resource_id": row["id"],
-                            "name": row["name"],
-                            "resource_type": row["type"],
-                            "subscription_id": row["subscriptionId"],
-                            "resource_group": row["resourceGroup"],
-                            "location": row["location"],
+                            "azure_resource_id": rid,
+                            "name": rname,
+                            "resource_type": rtype,
+                            "subscription_id": rsub,
+                            "resource_group": rrg,
+                            "location": rloc,
                             "sku": sku_name,
                             "provisioning_state": (detail.get("properties") or {}).get("provisioningState", "Succeeded"),
                             "health_status": "Healthy",
@@ -124,15 +130,15 @@ def run_discovery_job(
                     )
                 except Exception as arm_exc:
                     failed_count += 1
-                    error_messages.append(f"{row.get('name')}: {arm_exc}")
+                    error_messages.append(f"{rname}: {arm_exc}")
                     raw_resources.append(
                         {
-                            "azure_resource_id": row["id"],
-                            "name": row["name"],
-                            "resource_type": row["type"],
-                            "subscription_id": row["subscriptionId"],
-                            "resource_group": row["resourceGroup"],
-                            "location": row["location"],
+                            "azure_resource_id": rid,
+                            "name": rname,
+                            "resource_type": rtype,
+                            "subscription_id": rsub,
+                            "resource_group": rrg,
+                            "location": rloc,
                             "sku": str((row.get("sku") or {}).get("name", "")) if isinstance(row.get("sku"), dict) else None,
                             "provisioning_state": "Succeeded",
                             "health_status": "Unknown",

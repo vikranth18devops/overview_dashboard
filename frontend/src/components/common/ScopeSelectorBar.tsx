@@ -83,7 +83,7 @@ export function ScopeSelectorBar({
     <div className="aaiop-card flex flex-wrap items-center justify-between gap-3 p-3.5 text-xs">
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
-          <Layers className="h-3.5 w-3.5 text-sky-600" />
+          <Layers className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
           <span>Azure Scope:</span>
         </div>
 
@@ -128,7 +128,7 @@ export function ScopeSelectorBar({
         </select>
 
         <div className="flex items-center gap-1.5">
-          <MapPin className="h-3.5 w-3.5 text-sky-600" />
+          <MapPin className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
           <select
             aria-label="Select Azure Location"
             value={effectiveLocation}
@@ -160,7 +160,7 @@ export function ScopeSelectorBar({
 export function ScopeRequiredPrompt({ moduleName }: { moduleName: string }) {
   return (
     <div className="aaiop-card animate-fade-in flex flex-col items-center justify-center p-12 text-center">
-      <div className="mb-3 rounded-full bg-sky-50 p-3 text-sky-600 dark:bg-sky-950/60 dark:text-sky-300">
+      <div className="mb-3 rounded-full bg-[var(--accent-soft)] p-3 text-[var(--accent-primary)]">
         <Radar className="h-5 w-5" />
       </div>
       <h3 className="text-sm font-semibold text-[var(--text-primary)]">

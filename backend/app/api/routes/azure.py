@@ -443,6 +443,166 @@ def enable_all_scope(
     return {"subscriptions_enabled": len(subs), "resource_groups_enabled": len(rgs)}
 
 
+@router.post("/sync-live")
+def sync_live_azure_tenant(
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(require_roles(WRITE_ROLES)),
+):
+    from app.discovery.engine import run_discovery_job
+
+    tid = parse_uuid(user.tenant_id, "tenant_id")
+    tenant = db.query(Tenant).filter(Tenant.id == tid).first()
+    conn = (
+        db.query(AzureConnection)
+        .filter(
+            AzureConnection.tenant_id == tid,
+            AzureConnection.is_deleted.is_(False),
+            AzureConnection.is_demo.is_(False),
+        )
+        .order_by(AzureConnection.last_validated_at.desc())
+        .first()
+    )
+    if not conn:
+        raise HTTPException(
+            status_code=400,
+            detail="No live Azure connection exists for this tenant. Sign in via /login or add an Azure connection first.",
+        )
+
+    try:
+        validation = AzureClientFactory.validate_connection(conn)
+    except Exception as exc:
+        conn.status = "error"
+        conn.last_error = str(exc)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Live Azure sync failed (please re-authenticate on /login if token expired): {exc}",
+        ) from exc
+
+    conn.status = "connected"
+    conn.last_validated_at = datetime.now(timezone.utc)
+    conn.last_error = None
+    conn.permissions_scope = validation.get("permissions_scope") or conn.permissions_scope
+
+    synced_sub_ids: list[str] = []
+    for s in validation.get("subscriptions") or []:
+        sub_id = s.get("subscription_id")
+        if not sub_id:
+            continue
+        synced_sub_ids.append(sub_id)
+        existing_sub = (
+            db.query(Subscription)
+            .filter(Subscription.tenant_id == tid, Subscription.subscription_id == sub_id)
+            .first()
+        )
+        if not existing_sub:
+            db.add(
+                Subscription(
+                    tenant_id=tid,
+                    connection_id=conn.id,
+                    subscription_id=sub_id,
+                    display_name=s.get("display_name") or sub_id,
+                    azure_tenant_id=s.get("tenant_id") or conn.azure_tenant_id,
+                    state=s.get("state") or "Enabled",
+                    is_enabled=True,
+                    spending_limit=s.get("spending_limit"),
+                    tags=s.get("tags") or {},
+                    is_demo=False,
+                )
+            )
+        else:
+            existing_sub.display_name = s.get("display_name") or existing_sub.display_name
+            existing_sub.state = s.get("state") or existing_sub.state
+            existing_sub.is_enabled = True
+    db.flush()
+
+    rg_count = 0
+    resources_discovered = 0
+    warnings: list[str] = []
+
+    if synced_sub_ids:
+        for sub_id in synced_sub_ids[:10]:
+            sub_row = db.query(Subscription).filter(Subscription.tenant_id == tid, Subscription.subscription_id == sub_id).first()
+            if not sub_row:
+                continue
+            try:
+                for rg in AzureClientFactory.list_resource_groups(conn, sub_id):
+                    exists = (
+                        db.query(ResourceGroup)
+                        .filter(ResourceGroup.tenant_id == tid, ResourceGroup.azure_subscription_id == sub_id, ResourceGroup.name == rg["name"])
+                        .first()
+                    )
+                    if not exists:
+                        db.add(
+                            ResourceGroup(
+                                tenant_id=tid,
+                                subscription_id_fk=sub_row.id,
+                                azure_subscription_id=sub_id,
+                                name=rg["name"],
+                                azure_id=rg["azure_id"],
+                                location=rg["location"],
+                                resource_count=rg.get("resource_count", 0),
+                                is_enabled=True,
+                                tags=rg.get("tags", {}),
+                                is_demo=False,
+                            )
+                        )
+                    rg_count += 1
+            except Exception as rg_exc:
+                warnings.append(f"Resource groups ({sub_id}): {rg_exc}")
+        db.flush()
+
+        try:
+            job = run_discovery_job(
+                db,
+                tenant_id=tid,
+                subscription_ids=synced_sub_ids[:10],
+                resource_groups=[],
+                connection=conn,
+            )
+            resources_discovered = job.discovered_resources
+            for rg_row in db.query(ResourceGroup).filter(ResourceGroup.tenant_id == tid).all():
+                rg_row.resource_count = (
+                    db.query(AzureResource)
+                    .filter(
+                        AzureResource.tenant_id == tid,
+                        AzureResource.subscription_id == rg_row.azure_subscription_id,
+                        AzureResource.resource_group == rg_row.name,
+                        AzureResource.is_deleted.is_(False),
+                    )
+                    .count()
+                )
+        except Exception as disc_exc:
+            warnings.append(f"Discovery: {disc_exc}")
+
+    record_audit_log(
+        db,
+        tenant_id=tid,
+        actor_email=user.email,
+        actor_role=user.role.value,
+        action="azure.sync_live",
+        entity_type="AzureConnection",
+        entity_id=str(conn.id),
+        details={"subscriptions": len(synced_sub_ids), "resource_groups": rg_count, "resources": resources_discovered},
+    )
+    db.commit()
+
+    return {
+        "status": "ok",
+        "tenant_name": tenant.name if tenant else conn.name,
+        "azure_tenant_id": conn.azure_tenant_id,
+        "subscriptions_synced": len(synced_sub_ids),
+        "resource_groups_synced": rg_count,
+        "resources_discovered": resources_discovered,
+        "warnings": warnings,
+        "message": (
+            f"Synced {len(synced_sub_ids)} subscriptions, {rg_count} resource groups, and {resources_discovered} resources."
+            if synced_sub_ids
+            else f"Connected to Azure directory '{tenant.name if tenant else conn.azure_tenant_id}' ({conn.azure_tenant_id}), and Azure Resource Manager returned 0 active subscriptions."
+        ),
+    }
+
+
 @router.get("/resources")
 def list_resources(
     subscription_id: Optional[str] = Query(default=None),
@@ -548,9 +708,9 @@ def get_scope_topology(
     db: Session = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
 ):
-    """Returns architecture nodes & integration edges filtered by Subscription & Resource Group."""
-    from app.mapping.engine import _infer_component_type
+    """Returns architecture nodes, warnings/errors, and integration edges filtered by Subscription, Resource Group & Location."""
     from app.models.entities import ApplicationResourceMapping, ResourceDependency
+    from app.services.topology_builder import build_topology_response
 
     tid = parse_uuid(user.tenant_id, "tenant_id")
     disabled_subs, disabled_rgs = get_disabled_scope(db, tid)
@@ -566,49 +726,16 @@ def get_scope_topology(
     resources = [r for r in q.all() if is_resource_enabled(r, disabled_subs, disabled_rgs)]
     res_ids = {r.id for r in resources}
 
-    mapping_by_res = {
-        m.resource_id: m
-        for m in db.query(ApplicationResourceMapping)
-        .filter(ApplicationResourceMapping.tenant_id == tid, ApplicationResourceMapping.resource_id.in_(res_ids))
-        .all()
-    } if res_ids else {}
-
-    tier_order = {
-        "Networking": 0,
-        "Frontend": 1,
-        "API": 2,
-        "Backend": 3,
-        "Messaging": 4,
-        "Cache": 4,
-        "Database": 5,
-        "Storage": 5,
-        "Security": 6,
-        "Monitoring": 6,
-        "Shared Infrastructure": 6,
-    }
-    tier_counts: dict[int, int] = {}
-    nodes = []
-    for res in resources:
-        m = mapping_by_res.get(res.id)
-        comp_type = m.component_type if m else _infer_component_type(res)
-        col = tier_order.get(comp_type, 3)
-        row = tier_counts.get(col, 0)
-        tier_counts[col] = row + 1
-        nodes.append(
-            {
-                "id": str(res.id),
-                "name": res.name,
-                "resource_type": res.resource_type,
-                "category": res.category,
-                "component_type": comp_type,
-                "health_status": res.health_status,
-                "is_shared": bool(m.is_shared) if m else False,
-                "subscription_id": res.subscription_id,
-                "resource_group": res.resource_group,
-                "location": res.location,
-                "position": {"x": col * 280 + 40, "y": row * 135 + 40},
-            }
-        )
+    mapping_by_res = (
+        {
+            m.resource_id: m
+            for m in db.query(ApplicationResourceMapping)
+            .filter(ApplicationResourceMapping.tenant_id == tid, ApplicationResourceMapping.resource_id.in_(res_ids))
+            .all()
+        }
+        if res_ids
+        else {}
+    )
 
     deps = (
         db.query(ResourceDependency)
@@ -618,18 +745,13 @@ def get_scope_topology(
             ResourceDependency.target_resource_id.in_(res_ids),
         )
         .all()
-    ) if res_ids else []
-
-    edges = [
-        {
-            "id": str(d.id),
-            "source": str(d.source_resource_id),
-            "target": str(d.target_resource_id),
-            "relationship_type": d.relationship_type,
-            "confidence": d.confidence,
-            "evidence": d.evidence,
-            "is_manual": d.is_manual,
-        }
-        for d in deps
-    ]
-    return {"nodes": nodes, "edges": edges}
+        if res_ids
+        else []
+    )
+    return build_topology_response(
+        db,
+        tenant_id=tid,
+        resources=resources,
+        mapping_by_res=mapping_by_res,
+        deps=deps,
+    )

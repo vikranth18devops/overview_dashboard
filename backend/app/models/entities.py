@@ -589,3 +589,56 @@ class PlatformPreference(Base, TimestampMixin):
     value: Mapped[dict] = mapped_column(JSONType, default=dict, nullable=False)
 
     __table_args__ = (UniqueConstraint("tenant_id", "key", name="uq_tenant_pref_key"),)
+
+
+class FleetServer(Base, TimestampMixin):
+    __tablename__ = "fleet_servers"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    resource_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), ForeignKey("azure_resources.id", ondelete="SET NULL"), nullable=True)
+    hostname: Mapped[str] = mapped_column(String(180), nullable=False)
+    ip_address: Mapped[str] = mapped_column(String(80), nullable=False)
+    os_family: Mapped[str] = mapped_column(String(24), nullable=False)  # linux | windows
+    os_distribution: Mapped[str] = mapped_column(String(64), nullable=False)  # Ubuntu | RHEL | Debian | Windows Server
+    os_version: Mapped[str] = mapped_column(String(64), nullable=False)  # 22.04 | 24.04 | 9.4 | 12 | 2022 | 2019
+    architecture: Mapped[str] = mapped_column(String(32), default="x86_64", nullable=False)
+    connection_protocol: Mapped[str] = mapped_column(String(24), default="ssh", nullable=False)  # ssh | winrm
+    port: Mapped[int] = mapped_column(Integer, default=22, nullable=False)
+    ansible_user: Mapped[str] = mapped_column(String(80), default="azureuser", nullable=False)
+    subscription_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    resource_group: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    location: Mapped[str] = mapped_column(String(64), default="eastus", nullable=False)
+    environment: Mapped[str] = mapped_column(String(32), default="production", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="online", nullable=False)
+    installed_tools: Mapped[list] = mapped_column(JSONType, default=list, nullable=False)
+    tags: Mapped[dict] = mapped_column(JSONType, default=dict, nullable=False)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    __table_args__ = (UniqueConstraint("tenant_id", "hostname", name="uq_fleet_tenant_host"),)
+
+
+class AnsibleExecutionJob(Base, TimestampMixin):
+    __tablename__ = "ansible_execution_jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    job_name: Mapped[str] = mapped_column(String(180), nullable=False)
+    tool_ids: Mapped[list] = mapped_column(JSONType, default=list, nullable=False)
+    target_host_ids: Mapped[list] = mapped_column(JSONType, default=list, nullable=False)
+    execution_mode: Mapped[str] = mapped_column(String(32), default="managed_simulation", nullable=False)  # live_ansible | dry_run | managed_simulation
+    forks: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
+    serial_batch: Mapped[str] = mapped_column(String(32), default="100%", nullable=False)
+    inventory_ini: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    playbook_yaml: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="completed", nullable=False)
+    total_hosts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    succeeded_hosts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    changed_hosts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    failed_hosts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    duration_seconds: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    host_results: Mapped[list] = mapped_column(JSONType, default=list, nullable=False)
+    triggered_by: Mapped[str] = mapped_column(String(180), default="admin@contoso.onmicrosoft.com", nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

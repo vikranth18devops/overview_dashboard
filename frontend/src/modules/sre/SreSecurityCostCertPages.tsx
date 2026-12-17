@@ -4,13 +4,13 @@ import * as echarts from "echarts";
 import { AlertCircle, CheckCircle2, DollarSign, KeyRound, Plus, Server, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { api } from "../../services/api";
 import { useApp } from "../../contexts/AppContext";
-import { GridLoadingSkeleton, GridUpdatingBadge, KpiTile, PageHeader, StatusBadge } from "../../components/ui/Primitives";
+import { GridLoadingSkeleton, GridUpdatingBadge, KpiTile, PageHeader, StatusBadge, TabContentTransition } from "../../components/ui/Primitives";
 import { PaginationBar, usePagination } from "../../components/ui/Pagination";
 import { ScopeRequiredPrompt, ScopeSelectorBar } from "../../components/common/ScopeSelectorBar";
 import type { ApplicationSummary } from "../../types";
 
 export function SrePage() {
-  const { tenantId, theme, selectedLocation } = useApp();
+  const { tenantId, theme, selectedLocation, isReadOnly } = useApp();
   const queryClient = useQueryClient();
   const [subscriptionId, setSubscriptionId] = useState("");
   const [resourceGroup, setResourceGroup] = useState("");
@@ -134,10 +134,12 @@ export function SrePage() {
         actions={
           <div className="flex items-center gap-2">
             <GridUpdatingBadge active={sreQuery.isFetching} label="Refreshing SLOs..." />
-            <button onClick={() => setShowAdd(true)} className="aaiop-btn-primary">
-              <Plus className="h-3.5 w-3.5" />
-              <span>Configure SLO</span>
-            </button>
+            {!isReadOnly && (
+              <button onClick={() => setShowAdd(true)} className="aaiop-btn-primary">
+                <Plus className="h-3.5 w-3.5" />
+                <span>Configure SLO</span>
+              </button>
+            )}
           </div>
         }
       />
@@ -175,104 +177,110 @@ export function SrePage() {
               <button
                 key={t.id}
                 onClick={() => setSreTab(t.id)}
-                className={`border-b-2 px-3.5 py-2 font-semibold transition-colors ${
-                  sreTab === t.id
-                    ? "border-indigo-600 text-indigo-600 dark:text-indigo-400"
-                    : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
+                className={`border-b-2 px-3.5 py-2 font-semibold transition-colors ${sreTab === t.id
+                  ? "border-[var(--accent-primary)] text-[var(--accent-primary)]"
+                  : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
               >
                 {t.label}
               </button>
             ))}
           </div>
 
-          {sreTab === "incidents" ? (
-            <div className="aaiop-card overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--bg-subtle)] text-[11px] uppercase text-[var(--text-muted)]">
-                  <tr>
-                    <th className="px-4 py-2">Incident Title</th>
-                    <th className="px-4 py-2">Severity</th>
-                    <th className="px-4 py-2">Assigned Team</th>
-                    <th className="px-4 py-2">MTTD / MTTR</th>
-                    <th className="px-4 py-2">Detected</th>
-                    <th className="px-4 py-2">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-hairline)]">
-                  {(sreQuery.data?.incidents || []).map((inc) => (
-                    <tr key={inc.id}>
-                      <td className="px-4 py-2.5 font-semibold">{inc.title}</td>
-                      <td className="px-4 py-2.5"><StatusBadge status={inc.severity} /></td>
-                      <td className="px-4 py-2.5">{inc.assigned_to || "SRE On-Call"}</td>
-                      <td className="px-4 py-2.5 tabular-nums">
-                        {inc.mttd_minutes ?? "—"}m / {inc.mttr_minutes ?? "—"}m
-                      </td>
-                      <td className="px-4 py-2.5 text-[var(--text-muted)]">{new Date(inc.detected_at).toLocaleString()}</td>
-                      <td className="px-4 py-2.5"><StatusBadge status={inc.status} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <>
-              <div className="aaiop-card aaiop-card-hover p-4">
-                <div className="mb-2 text-xs font-semibold">SLO Error Budget Remaining (%)</div>
-                <div ref={sloChartRef} className="h-44 w-full" />
-              </div>
-
+          <TabContentTransition
+            tabKey={sreTab}
+            variant={sreTab === "incidents" ? "table" : "charts"}
+            count={sreTab === "incidents" ? 4 : 2}
+            label={sreTab === "incidents" ? "Loading incidents & MTTR..." : "Loading SLO error budgets..."}
+          >
+            {sreTab === "incidents" ? (
               <div className="aaiop-card overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[var(--bg-subtle)] text-[11px] uppercase text-[var(--text-muted)]">
                     <tr>
-                      <th className="px-4 py-2">SLO Name</th>
-                      <th className="px-4 py-2">SLI Type</th>
-                      <th className="px-4 py-2">Target</th>
-                      <th className="px-4 py-2">Measured SLI</th>
-                      <th className="px-4 py-2">Error Budget Remaining</th>
-                      <th className="px-4 py-2">Window</th>
+                      <th className="px-4 py-2">Incident Title</th>
+                      <th className="px-4 py-2">Severity</th>
+                      <th className="px-4 py-2">Assigned Team</th>
+                      <th className="px-4 py-2">MTTD / MTTR</th>
+                      <th className="px-4 py-2">Detected</th>
                       <th className="px-4 py-2">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-hairline)]">
-                    {sloPage.pagedItems.map((slo) => (
-                      <tr key={slo.id}>
-                        <td className="px-4 py-3 font-semibold">{slo.name}</td>
-                        <td className="px-4 py-3 uppercase">{slo.sli_type}</td>
-                        <td className="px-4 py-3 tabular-nums">{slo.target_percentage}%</td>
-                        <td className="px-4 py-3 tabular-nums">{slo.current_sli_value !== null ? `${slo.current_sli_value}%` : "No valid telemetry"}</td>
-                        <td className="px-4 py-3">
-                          {slo.error_budget_remaining_pct !== null ? (
-                            <div className="flex items-center gap-2">
-                              <div className="h-2 w-24 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-                                <div className="h-full bg-emerald-500" style={{ width: `${slo.error_budget_remaining_pct}%` }} />
-                              </div>
-                              <span className="tabular-nums font-medium">{slo.error_budget_remaining_pct}%</span>
-                            </div>
-                          ) : (
-                            "Invalid"
-                          )}
+                    {(sreQuery.data?.incidents || []).map((inc) => (
+                      <tr key={inc.id}>
+                        <td className="px-4 py-2.5 font-semibold">{inc.title}</td>
+                        <td className="px-4 py-2.5"><StatusBadge status={inc.severity} /></td>
+                        <td className="px-4 py-2.5">{inc.assigned_to || "SRE On-Call"}</td>
+                        <td className="px-4 py-2.5 tabular-nums">
+                          {inc.mttd_minutes ?? "—"}m / {inc.mttr_minutes ?? "—"}m
                         </td>
-                        <td className="px-4 py-3">{slo.window_days}d</td>
-                        <td className="px-4 py-3">
-                          <StatusBadge status={slo.compliant ? "Healthy" : "Warning"} />
-                        </td>
+                        <td className="px-4 py-2.5 text-[var(--text-muted)]">{new Date(inc.detected_at).toLocaleString()}</td>
+                        <td className="px-4 py-2.5"><StatusBadge status={inc.status} /></td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-                <PaginationBar
-                  page={sloPage.page}
-                  pageSize={sloPage.pageSize}
-                  totalItems={sloPage.totalItems}
-                  totalPages={sloPage.totalPages}
-                  onPageChange={sloPage.setPage}
-                  onPageSizeChange={sloPage.setPageSize}
-                />
               </div>
-            </>
-          )}
+            ) : (
+              <>
+                <div className="aaiop-card aaiop-card-hover p-4">
+                  <div className="mb-2 text-xs font-semibold">SLO Error Budget Remaining (%)</div>
+                  <div ref={sloChartRef} className="h-44 w-full" />
+                </div>
+
+                <div className="aaiop-card overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[var(--bg-subtle)] text-[11px] uppercase text-[var(--text-muted)]">
+                      <tr>
+                        <th className="px-4 py-2">SLO Name</th>
+                        <th className="px-4 py-2">SLI Type</th>
+                        <th className="px-4 py-2">Target</th>
+                        <th className="px-4 py-2">Measured SLI</th>
+                        <th className="px-4 py-2">Error Budget Remaining</th>
+                        <th className="px-4 py-2">Window</th>
+                        <th className="px-4 py-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-hairline)]">
+                      {sloPage.pagedItems.map((slo) => (
+                        <tr key={slo.id}>
+                          <td className="px-4 py-3 font-semibold">{slo.name}</td>
+                          <td className="px-4 py-3 uppercase">{slo.sli_type}</td>
+                          <td className="px-4 py-3 tabular-nums">{slo.target_percentage}%</td>
+                          <td className="px-4 py-3 tabular-nums">{slo.current_sli_value !== null ? `${slo.current_sli_value}%` : "No valid telemetry"}</td>
+                          <td className="px-4 py-3">
+                            {slo.error_budget_remaining_pct !== null ? (
+                              <div className="flex items-center gap-2">
+                                <div className="h-2 w-24 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                                  <div className="h-full bg-emerald-500" style={{ width: `${slo.error_budget_remaining_pct}%` }} />
+                                </div>
+                                <span className="tabular-nums font-medium">{slo.error_budget_remaining_pct}%</span>
+                              </div>
+                            ) : (
+                              "Invalid"
+                            )}
+                          </td>
+                          <td className="px-4 py-3">{slo.window_days}d</td>
+                          <td className="px-4 py-3">
+                            <StatusBadge status={slo.compliant ? "Healthy" : "Warning"} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <PaginationBar
+                    page={sloPage.page}
+                    pageSize={sloPage.pageSize}
+                    totalItems={sloPage.totalItems}
+                    totalPages={sloPage.totalPages}
+                    onPageChange={sloPage.setPage}
+                    onPageSizeChange={sloPage.setPageSize}
+                  />
+                </div>
+              </>
+            )}
+          </TabContentTransition>
         </>
       )}
 
@@ -313,7 +321,7 @@ export function SrePage() {
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button onClick={() => setShowAdd(false)} className="aaiop-card px-3 py-1.5">Cancel</button>
-              <button onClick={handleCreateSlo} className="rounded-lg bg-sky-600 px-3.5 py-1.5 font-semibold text-white">Save SLO</button>
+              <button onClick={handleCreateSlo} className="aaiop-btn-primary h-8 px-3.5">Save SLO</button>
             </div>
           </div>
         </div>
@@ -344,19 +352,19 @@ function OverallStatusBanner({
     statusLower.includes("critical") || statusLower.includes("expired")
       ? "danger"
       : statusLower.includes("action") || statusLower.includes("optimization") || statusLower.includes("renewal")
-      ? "warn"
-      : statusLower.includes("no ")
-      ? "neutral"
-      : "good";
+        ? "warn"
+        : statusLower.includes("no ")
+          ? "neutral"
+          : "good";
 
   const toneClasses =
     tone === "danger"
       ? "border-rose-300 bg-rose-50/75 text-rose-950 dark:border-rose-900 dark:bg-rose-950/35 dark:text-rose-100"
       : tone === "warn"
-      ? "border-amber-300 bg-amber-50/75 text-amber-950 dark:border-amber-900 dark:bg-amber-950/35 dark:text-amber-100"
-      : tone === "neutral"
-      ? "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
-      : "border-emerald-300 bg-emerald-50/75 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-100";
+        ? "border-amber-300 bg-amber-50/75 text-amber-950 dark:border-amber-900 dark:bg-amber-950/35 dark:text-amber-100"
+        : tone === "neutral"
+          ? "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+          : "border-emerald-300 bg-emerald-50/75 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-100";
 
   const scopeParts = [
     subscriptionId ? `Subscription: ${subscriptionId.slice(0, 8)}…` : "All Enabled Subscriptions",
@@ -398,7 +406,7 @@ function OverallStatusBanner({
 }
 
 export function SecurityPage() {
-  const { tenantId, theme, selectedSubscription, selectedResourceGroup, selectedLocation } = useApp();
+  const { tenantId, theme, selectedSubscription, selectedResourceGroup, selectedLocation, isReadOnly } = useApp();
   const queryClient = useQueryClient();
   const [subscriptionId, setSubscriptionId] = useState(selectedSubscription !== "all" ? selectedSubscription : "");
   const [resourceGroup, setResourceGroup] = useState(selectedResourceGroup !== "all" ? selectedResourceGroup : "");
@@ -474,6 +482,8 @@ export function SecurityPage() {
     if (!secChartRef.current || !sum) return;
     const chart = echarts.init(secChartRef.current);
     const isDark = theme === "dark";
+    const css = getComputedStyle(document.documentElement);
+    const pCol = css.getPropertyValue("--accent-primary").trim() || "#4f46e5";
     chart.setOption({
       animation: true,
       animationDuration: 650,
@@ -487,7 +497,7 @@ export function SecurityPage() {
           data: [
             { name: "Critical", value: sum.critical, itemStyle: { color: "#e11d48" } },
             { name: "High", value: sum.high, itemStyle: { color: "#f59e0b" } },
-            { name: "Medium", value: sum.medium, itemStyle: { color: "#4f46e5" } },
+            { name: "Medium", value: sum.medium, itemStyle: { color: pCol } },
           ],
           label: { show: false },
         },
@@ -528,7 +538,7 @@ export function SecurityPage() {
         }}
         extra={
           <div className="flex items-center gap-2">
-            <Server className="h-3.5 w-3.5 text-sky-600" />
+            <Server className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
             <select
               aria-label="Select Azure Resource"
               value={resourceId}
@@ -577,7 +587,7 @@ export function SecurityPage() {
           </div>
 
           {sum?.inventory_coverage_note && (
-            <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-2 text-xs text-sky-800 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
+            <div className="aaiop-banner-gradient px-4 py-2 text-xs text-[var(--text-primary)]">
               {sum.inventory_coverage_note}
             </div>
           )}
@@ -590,105 +600,111 @@ export function SecurityPage() {
               <button
                 key={t.id}
                 onClick={() => setSecTab(t.id)}
-                className={`border-b-2 px-3.5 py-2 font-semibold transition-colors ${
-                  secTab === t.id
-                    ? "border-indigo-600 text-indigo-600 dark:text-indigo-400"
-                    : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
+                className={`border-b-2 px-3.5 py-2 font-semibold transition-colors ${secTab === t.id
+                  ? "border-[var(--accent-primary)] text-[var(--accent-primary)]"
+                  : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
               >
                 {t.label}
               </button>
             ))}
           </div>
 
-          {secTab === "resources" ? (
-            <div className="aaiop-card overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--bg-subtle)] text-[11px] uppercase text-[var(--text-muted)]">
-                  <tr>
-                    <th className="px-4 py-2">Resource Name</th>
-                    <th className="px-4 py-2">Category</th>
-                    <th className="px-4 py-2">Resource Group</th>
-                    <th className="px-4 py-2">Location</th>
-                    <th className="px-4 py-2">Health</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-hairline)]">
-                  {scopedResources.map((r) => (
-                    <tr key={r.id}>
-                      <td className="px-4 py-2.5 font-semibold">{r.name}</td>
-                      <td className="px-4 py-2.5">{r.category}</td>
-                      <td className="px-4 py-2.5 text-[var(--text-muted)]">{r.resource_group}</td>
-                      <td className="px-4 py-2.5 text-[var(--text-muted)]">{r.location}</td>
-                      <td className="px-4 py-2.5"><StatusBadge status={r.health_status} /></td>
+          <TabContentTransition
+            tabKey={secTab}
+            variant="table"
+            count={4}
+            label={secTab === "resources" ? "Loading assessed resources..." : "Loading security recommendations..."}
+          >
+            {secTab === "resources" ? (
+              <div className="aaiop-card overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[var(--bg-subtle)] text-[11px] uppercase text-[var(--text-muted)]">
+                    <tr>
+                      <th className="px-4 py-2">Resource Name</th>
+                      <th className="px-4 py-2">Category</th>
+                      <th className="px-4 py-2">Resource Group</th>
+                      <th className="px-4 py-2">Location</th>
+                      <th className="px-4 py-2">Health</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="aaiop-card overflow-hidden">
-            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
-              <span className="text-xs font-semibold">
-                Security Recommendations ({secQuery.data?.items.length ?? 0})
-              </span>
-              <select value={sevFilter} onChange={(e) => setSevFilter(e.target.value)} className="aaiop-input h-8 px-2.5 text-xs">
-                <option value="">All Severities</option>
-                <option value="Critical">Critical</option>
-                <option value="High">High</option>
-                <option value="Medium">Medium</option>
-              </select>
-            </div>
-            <div className="divide-y divide-[var(--border-hairline)]">
-              {findingsPage.pagedItems.length === 0 ? (
-                <div className="p-6 text-center text-xs text-[var(--text-muted)]">
-                  No security findings matching the current Subscription / Resource Group / Resource filter.
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-hairline)]">
+                    {scopedResources.map((r) => (
+                      <tr key={r.id}>
+                        <td className="px-4 py-2.5 font-semibold">{r.name}</td>
+                        <td className="px-4 py-2.5">{r.category}</td>
+                        <td className="px-4 py-2.5 text-[var(--text-muted)]">{r.resource_group}</td>
+                        <td className="px-4 py-2.5 text-[var(--text-muted)]">{r.location}</td>
+                        <td className="px-4 py-2.5"><StatusBadge status={r.health_status} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="aaiop-card overflow-hidden">
+                <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
+                  <span className="text-xs font-semibold">
+                    Security Recommendations ({secQuery.data?.items.length ?? 0})
+                  </span>
+                  <select value={sevFilter} onChange={(e) => setSevFilter(e.target.value)} className="aaiop-input h-8 px-2.5 text-xs">
+                    <option value="">All Severities</option>
+                    <option value="Critical">Critical</option>
+                    <option value="High">High</option>
+                    <option value="Medium">Medium</option>
+                  </select>
                 </div>
-              ) : (
-                findingsPage.pagedItems.map((f) => (
-                  <div key={f.id} className="flex flex-wrap items-start justify-between gap-3 p-4 text-xs">
-                    <div className="max-w-3xl space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <StatusBadge status={f.severity} />
-                        <span className="font-semibold text-[var(--text-primary)]">{f.title}</span>
-                        {f.is_public_exposure && (
-                          <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950 dark:text-rose-300">
-                            Public Exposure
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[var(--text-secondary)]">
-                        Resource: <strong>{f.resource_name || "Subscription Scope"}</strong>
-                        {f.resource_group ? ` • RG: ${f.resource_group}` : ""}
-                        {f.location ? ` • Location: ${f.location}` : ""} • Standard: {f.compliance_standard || "MCSB"}
-                      </div>
-                      {f.remediation && <div className="text-[11px] text-[var(--text-muted)]">Remediation: {f.remediation}</div>}
+                <div className="divide-y divide-[var(--border-hairline)]">
+                  {findingsPage.pagedItems.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-[var(--text-muted)]">
+                      No security findings matching the current Subscription / Resource Group / Resource filter.
                     </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge status={f.status} />
-                      {f.status === "Open" && (
-                        <button
-                          onClick={() => handleMitigate(f.id)}
-                          className="aaiop-btn-secondary h-7 px-2.5 text-[11px]"
-                        >
-                          Mark Mitigated
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-            <PaginationBar
-              page={findingsPage.page}
-              pageSize={findingsPage.pageSize}
-              totalItems={findingsPage.totalItems}
-              totalPages={findingsPage.totalPages}
-              onPageChange={findingsPage.setPage}
-              onPageSizeChange={findingsPage.setPageSize}
-            />
-          </div>
-          )}
+                  ) : (
+                    findingsPage.pagedItems.map((f) => (
+                      <div key={f.id} className="flex flex-wrap items-start justify-between gap-3 p-4 text-xs">
+                        <div className="max-w-3xl space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <StatusBadge status={f.severity} />
+                            <span className="font-semibold text-[var(--text-primary)]">{f.title}</span>
+                            {f.is_public_exposure && (
+                              <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                                Public Exposure
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[var(--text-secondary)]">
+                            Resource: <strong>{f.resource_name || "Subscription Scope"}</strong>
+                            {f.resource_group ? ` • RG: ${f.resource_group}` : ""}
+                            {f.location ? ` • Location: ${f.location}` : ""} • Standard: {f.compliance_standard || "MCSB"}
+                          </div>
+                          {f.remediation && <div className="text-[11px] text-[var(--text-muted)]">Remediation: {f.remediation}</div>}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <StatusBadge status={f.status} />
+                          {f.status === "Open" && !isReadOnly && (
+                            <button
+                              onClick={() => handleMitigate(f.id)}
+                              className="aaiop-btn-secondary h-7 px-2.5 text-[11px]"
+                            >
+                              Mark Mitigated
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <PaginationBar
+                  page={findingsPage.page}
+                  pageSize={findingsPage.pageSize}
+                  totalItems={findingsPage.totalItems}
+                  totalPages={findingsPage.totalPages}
+                  onPageChange={findingsPage.setPage}
+                  onPageSizeChange={findingsPage.setPageSize}
+                />
+              </div>
+            )}
+          </TabContentTransition>
         </>
       )}
     </div>
@@ -752,6 +768,9 @@ export function CostPage() {
     if (!trendRef.current || !costQuery.data) return;
     const chart = echarts.init(trendRef.current);
     const isDark = theme === "dark";
+    const css = getComputedStyle(document.documentElement);
+    const pCol = css.getPropertyValue("--accent-primary").trim() || "#4f46e5";
+    const sCol = css.getPropertyValue("--accent-secondary").trim() || "#0ea5e9";
     chart.setOption({
       animation: true,
       animationDuration: 600,
@@ -764,9 +783,14 @@ export function CostPage() {
           type: "line",
           smooth: true,
           data: costQuery.data.daily_trend.map((d) => d.amount),
-          itemStyle: { color: "#4f46e5" },
-          lineStyle: { width: 2.5, color: "#4f46e5" },
-          areaStyle: { color: "rgba(79, 70, 229, 0.16)" },
+          itemStyle: { color: pCol },
+          lineStyle: { width: 2.5, color: pCol },
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: `${pCol}36` },
+              { offset: 1, color: `${sCol}06` },
+            ]),
+          },
         },
       ],
     });
@@ -857,125 +881,138 @@ export function CostPage() {
               <button
                 key={t.id}
                 onClick={() => setCostTab(t.id)}
-                className={`border-b-2 px-3.5 py-2 font-semibold transition-colors ${
-                  costTab === t.id
-                    ? "border-indigo-600 text-indigo-600 dark:text-indigo-400"
-                    : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
+                className={`border-b-2 px-3.5 py-2 font-semibold transition-colors ${costTab === t.id
+                  ? "border-[var(--accent-primary)] text-[var(--accent-primary)]"
+                  : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
               >
                 {t.label}
               </button>
             ))}
           </div>
 
-          {costTab === "overview" && (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <div className="aaiop-card aaiop-card-hover p-4 lg:col-span-2">
-              <h3 className="mb-2 text-sm font-semibold">Daily Azure Spend Trend (USD)</h3>
-              <div ref={trendRef} className="h-64 w-full" />
-            </div>
-            <div className="aaiop-card aaiop-card-hover p-4 text-xs">
-              <h3 className="mb-3 text-sm font-semibold">Cost by Application Component</h3>
-              <div className="space-y-2.5">
-                {(costQuery.data?.by_component || []).map((c) => {
-                  const pct = s?.window_total_usd ? Math.round((c.amount / s.window_total_usd) * 100) : 0;
-                  return (
-                    <div key={c.component} className="rounded-lg bg-[var(--bg-subtle)] p-2.5">
-                      <div className="flex items-center justify-between font-semibold">
-                        <span>{c.component}</span>
-                        <span className="tabular-nums">${c.amount.toLocaleString()} ({pct}%)</span>
-                      </div>
-                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/70 dark:bg-slate-800">
-                        <div
-                          className={`h-full rounded-full ${c.is_estimated ? "bg-amber-500" : "bg-indigo-500"}`}
-                          style={{ width: `${Math.max(4, pct)}%` }}
-                        />
-                      </div>
-                      {c.is_estimated && (
-                        <div className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">
-                          Estimated allocation: {c.method}
+          <TabContentTransition
+            tabKey={costTab}
+            variant={costTab === "breakdown" ? "table" : costTab === "savings" ? "cards" : "charts"}
+            count={costTab === "overview" ? 2 : 4}
+            label={
+              costTab === "breakdown"
+                ? "Loading resource cost breakdown..."
+                : costTab === "savings"
+                  ? "Loading optimization recommendations..."
+                  : "Loading spend analytics..."
+            }
+          >
+            {costTab === "overview" && (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                <div className="aaiop-card aaiop-card-hover p-4 lg:col-span-2">
+                  <h3 className="mb-2 text-sm font-semibold">Daily Azure Spend Trend (USD)</h3>
+                  <div ref={trendRef} className="h-64 w-full" />
+                </div>
+                <div className="aaiop-card aaiop-card-hover p-4 text-xs">
+                  <h3 className="mb-3 text-sm font-semibold">Cost by Application Component</h3>
+                  <div className="space-y-2.5">
+                    {(costQuery.data?.by_component || []).map((c) => {
+                      const pct = s?.window_total_usd ? Math.round((c.amount / s.window_total_usd) * 100) : 0;
+                      return (
+                        <div key={c.component} className="rounded-lg bg-[var(--bg-subtle)] p-2.5">
+                          <div className="flex items-center justify-between font-semibold">
+                            <span>{c.component}</span>
+                            <span className="tabular-nums">${c.amount.toLocaleString()} ({pct}%)</span>
+                          </div>
+                          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/70 dark:bg-slate-800">
+                            <div
+                              className={`h-full rounded-full ${c.is_estimated ? "bg-amber-500" : "bg-[var(--accent-primary)]"}`}
+                              style={{ width: `${Math.max(4, pct)}%` }}
+                            />
+                          </div>
+                          {c.is_estimated && (
+                            <div className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">
+                              Estimated allocation: {c.method}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-          )}
+            )}
 
-      {/* Resource-wise Cost Breakdown Table */}
-      {costTab === "breakdown" && (
-      <div className="aaiop-card overflow-hidden">
-        <div className="border-b border-[var(--border-hairline)] px-4 py-3 text-xs font-semibold">
-          Resource & Resource Group Cost Breakdown ({resourceCostPage.totalItems})
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[var(--bg-subtle)] text-[11px] uppercase text-[var(--text-muted)]">
-              <tr>
-                <th className="px-4 py-2">Resource / Bucket</th>
-                <th className="px-4 py-2">Category</th>
-                <th className="px-4 py-2">Resource Group</th>
-                <th className="px-4 py-2">Location</th>
-                <th className="px-4 py-2">Allocation</th>
-                <th className="px-4 py-2 text-right">Window Spend</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-hairline)]">
-              {resourceCostPage.pagedItems.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-[var(--text-muted)]">
-                    No cost records found for selected scope.
-                  </td>
-                </tr>
-              ) : (
-                resourceCostPage.pagedItems.map((row, idx) => (
-                  <tr key={`${row.resource_name}-${idx}`}>
-                    <td className="px-4 py-2.5 font-semibold">{row.resource_name}</td>
-                    <td className="px-4 py-2.5">{row.category}</td>
-                    <td className="px-4 py-2.5 text-[var(--text-muted)]">{row.resource_group}</td>
-                    <td className="px-4 py-2.5 text-[var(--text-muted)]">{row.location || "eastus"}</td>
-                    <td className="px-4 py-2.5">
-                      <StatusBadge status={row.is_estimated ? "Warning" : "Healthy"} />
-                      <span className="ml-1.5 text-[11px] text-[var(--text-muted)]">
-                        {row.is_estimated ? row.allocation_method || "Shared" : "Direct"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums">${row.amount.toLocaleString()}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-        <PaginationBar
-          page={resourceCostPage.page}
-          pageSize={resourceCostPage.pageSize}
-          totalItems={resourceCostPage.totalItems}
-          totalPages={resourceCostPage.totalPages}
-          onPageChange={resourceCostPage.setPage}
-          onPageSizeChange={resourceCostPage.setPageSize}
-        />
-      </div>
-      )}
+            {/* Resource-wise Cost Breakdown Table */}
+            {costTab === "breakdown" && (
+              <div className="aaiop-card overflow-hidden">
+                <div className="border-b border-[var(--border-hairline)] px-4 py-3 text-xs font-semibold">
+                  Resource & Resource Group Cost Breakdown ({resourceCostPage.totalItems})
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[var(--bg-subtle)] text-[11px] uppercase text-[var(--text-muted)]">
+                      <tr>
+                        <th className="px-4 py-2">Resource / Bucket</th>
+                        <th className="px-4 py-2">Category</th>
+                        <th className="px-4 py-2">Resource Group</th>
+                        <th className="px-4 py-2">Location</th>
+                        <th className="px-4 py-2">Allocation</th>
+                        <th className="px-4 py-2 text-right">Window Spend</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-hairline)]">
+                      {resourceCostPage.pagedItems.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-6 text-center text-[var(--text-muted)]">
+                            No cost records found for selected scope.
+                          </td>
+                        </tr>
+                      ) : (
+                        resourceCostPage.pagedItems.map((row, idx) => (
+                          <tr key={`${row.resource_name}-${idx}`}>
+                            <td className="px-4 py-2.5 font-semibold">{row.resource_name}</td>
+                            <td className="px-4 py-2.5">{row.category}</td>
+                            <td className="px-4 py-2.5 text-[var(--text-muted)]">{row.resource_group}</td>
+                            <td className="px-4 py-2.5 text-[var(--text-muted)]">{row.location || "eastus"}</td>
+                            <td className="px-4 py-2.5">
+                              <StatusBadge status={row.is_estimated ? "Warning" : "Healthy"} />
+                              <span className="ml-1.5 text-[11px] text-[var(--text-muted)]">
+                                {row.is_estimated ? row.allocation_method || "Shared" : "Direct"}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-semibold tabular-nums">${row.amount.toLocaleString()}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBar
+                  page={resourceCostPage.page}
+                  pageSize={resourceCostPage.pageSize}
+                  totalItems={resourceCostPage.totalItems}
+                  totalPages={resourceCostPage.totalPages}
+                  onPageChange={resourceCostPage.setPage}
+                  onPageSizeChange={resourceCostPage.setPageSize}
+                />
+              </div>
+            )}
 
-      {costTab === "savings" && (
-      <div className="aaiop-card p-4 text-xs">
-        <h3 className="mb-2.5 text-sm font-semibold">Optimization Opportunities</h3>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {(costQuery.data?.optimization_opportunities || []).map((op, i) => (
-            <div key={i} className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] p-3">
-              <span className="font-medium">{op.title}</span>
-              <span className="font-bold text-emerald-600 tabular-nums">Save ~${op.estimated_monthly_savings_usd}/mo</span>
-            </div>
-          ))}
-        </div>
-      </div>
-      )}
+            {costTab === "savings" && (
+              <div className="aaiop-card p-4 text-xs">
+                <h3 className="mb-2.5 text-sm font-semibold">Optimization Opportunities</h3>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {(costQuery.data?.optimization_opportunities || []).map((op, i) => (
+                    <div key={i} className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] p-3">
+                      <span className="font-medium">{op.title}</span>
+                      <span className="font-bold text-emerald-600 tabular-nums">Save ~${op.estimated_monthly_savings_usd}/mo</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </TabContentTransition>
         </>
-      )}
-    </div>
+      )
+      }
+    </div >
   );
 }
 
@@ -1037,6 +1074,8 @@ export function CertificatesPage() {
     if (!certBarRef.current || !sum) return;
     const chart = echarts.init(certBarRef.current);
     const isDark = theme === "dark";
+    const css = getComputedStyle(document.documentElement);
+    const pCol = css.getPropertyValue("--accent-primary").trim() || "#4f46e5";
     chart.setOption({
       animation: true,
       animationDuration: 650,
@@ -1061,7 +1100,7 @@ export function CertificatesPage() {
             { value: sum.expired, itemStyle: { color: "#e11d48", borderRadius: [4, 4, 0, 0] } },
             { value: sum.within_7d, itemStyle: { color: "#f97316", borderRadius: [4, 4, 0, 0] } },
             { value: sum.within_15d, itemStyle: { color: "#f59e0b", borderRadius: [4, 4, 0, 0] } },
-            { value: sum.within_30d, itemStyle: { color: "#4f46e5", borderRadius: [4, 4, 0, 0] } },
+            { value: sum.within_30d, itemStyle: { color: pCol, borderRadius: [4, 4, 0, 0] } },
             { value: sum.valid, itemStyle: { color: "#10b981", borderRadius: [4, 4, 0, 0] } },
           ],
         },
@@ -1153,78 +1192,84 @@ export function CertificatesPage() {
               <button
                 key={t.id}
                 onClick={() => setCertTab(t.id)}
-                className={`border-b-2 px-3.5 py-2 font-semibold transition-colors ${
-                  certTab === t.id
-                    ? "border-indigo-600 text-indigo-600 dark:text-indigo-400"
-                    : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
+                className={`border-b-2 px-3.5 py-2 font-semibold transition-colors ${certTab === t.id
+                  ? "border-[var(--accent-primary)] text-[var(--accent-primary)]"
+                  : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
               >
                 {t.label}
               </button>
             ))}
           </div>
 
-          {certTab === "chart" ? (
-          <div className="aaiop-card aaiop-card-hover p-4">
-            <div className="mb-2 text-xs font-semibold">Certificate Expiry Buckets</div>
-            <div ref={certBarRef} className="h-52 w-full" />
-          </div>
-          ) : (
-          <div className="aaiop-card overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[var(--bg-subtle)] text-[11px] uppercase text-[var(--text-muted)]">
-                <tr>
-                  <th className="px-4 py-2">Certificate Name</th>
-                  <th className="px-4 py-2">Resource, RG & Location</th>
-                  <th className="px-4 py-2">Issuer</th>
-                  <th className="px-4 py-2">Source</th>
-                  <th className="px-4 py-2">Thumbprint</th>
-                  <th className="px-4 py-2">Expiry Date</th>
-                  <th className="px-4 py-2">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-hairline)]">
-                {certPage.pagedItems.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-6 text-center text-[var(--text-muted)]">
-                      No certificates found for the selected Subscription / Resource Group / Resource scope.
-                    </td>
-                  </tr>
-                ) : (
-                  certPage.pagedItems.map((c) => (
-                    <tr key={c.id}>
-                      <td className="px-4 py-2.5 font-semibold">{c.name}</td>
-                      <td className="px-4 py-2.5">
-                        <div>{c.resource_name || "Application / Vault Scope"}</div>
-                        {(c.resource_group || c.location) && (
-                          <div className="text-[10px] text-[var(--text-muted)]">
-                            {c.resource_group || "—"}
-                            {c.location ? ` • ${c.location}` : ""}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 text-[var(--text-secondary)]">{c.issuer}</td>
-                      <td className="px-4 py-2.5">{c.source}</td>
-                      <td className="px-4 py-2.5 font-mono text-[11px] text-[var(--text-muted)]">{c.thumbprint.slice(0, 16)}…</td>
-                      <td className="px-4 py-2.5 tabular-nums">
-                        {new Date(c.expiry_date).toLocaleDateString()} ({c.days_remaining}d)
-                      </td>
-                      <td className="px-4 py-2.5"><StatusBadge status={c.status} /></td>
+          <TabContentTransition
+            tabKey={certTab}
+            variant={certTab === "inventory" ? "table" : "charts"}
+            count={certTab === "inventory" ? 5 : 2}
+            label={certTab === "inventory" ? "Loading certificate inventory..." : "Loading expiry summary chart..."}
+          >
+            {certTab === "chart" ? (
+              <div className="aaiop-card aaiop-card-hover p-4">
+                <div className="mb-2 text-xs font-semibold">Certificate Expiry Buckets</div>
+                <div ref={certBarRef} className="h-52 w-full" />
+              </div>
+            ) : (
+              <div className="aaiop-card overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[var(--bg-subtle)] text-[11px] uppercase text-[var(--text-muted)]">
+                    <tr>
+                      <th className="px-4 py-2">Certificate Name</th>
+                      <th className="px-4 py-2">Resource, RG & Location</th>
+                      <th className="px-4 py-2">Issuer</th>
+                      <th className="px-4 py-2">Source</th>
+                      <th className="px-4 py-2">Thumbprint</th>
+                      <th className="px-4 py-2">Expiry Date</th>
+                      <th className="px-4 py-2">Status</th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-            <PaginationBar
-              page={certPage.page}
-              pageSize={certPage.pageSize}
-              totalItems={certPage.totalItems}
-              totalPages={certPage.totalPages}
-              onPageChange={certPage.setPage}
-              onPageSizeChange={certPage.setPageSize}
-            />
-          </div>
-          )}
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-hairline)]">
+                    {certPage.pagedItems.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-6 text-center text-[var(--text-muted)]">
+                          No certificates found for the selected Subscription / Resource Group / Resource scope.
+                        </td>
+                      </tr>
+                    ) : (
+                      certPage.pagedItems.map((c) => (
+                        <tr key={c.id}>
+                          <td className="px-4 py-2.5 font-semibold">{c.name}</td>
+                          <td className="px-4 py-2.5">
+                            <div>{c.resource_name || "Application / Vault Scope"}</div>
+                            {(c.resource_group || c.location) && (
+                              <div className="text-[10px] text-[var(--text-muted)]">
+                                {c.resource_group || "—"}
+                                {c.location ? ` • ${c.location}` : ""}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 text-[var(--text-secondary)]">{c.issuer}</td>
+                          <td className="px-4 py-2.5">{c.source}</td>
+                          <td className="px-4 py-2.5 font-mono text-[11px] text-[var(--text-muted)]">{c.thumbprint.slice(0, 16)}…</td>
+                          <td className="px-4 py-2.5 tabular-nums">
+                            {new Date(c.expiry_date).toLocaleDateString()} ({c.days_remaining}d)
+                          </td>
+                          <td className="px-4 py-2.5"><StatusBadge status={c.status} /></td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+                <PaginationBar
+                  page={certPage.page}
+                  pageSize={certPage.pageSize}
+                  totalItems={certPage.totalItems}
+                  totalPages={certPage.totalPages}
+                  onPageChange={certPage.setPage}
+                  onPageSizeChange={certPage.setPageSize}
+                />
+              </div>
+            )}
+          </TabContentTransition>
         </>
       )}
     </div>

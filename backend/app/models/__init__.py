@@ -1,6 +1,7 @@
 from app.models.entities import (
     AlertEvent,
     AlertRule,
+    AnsibleExecutionJob,
     Application,
     ApplicationComponent,
     ApplicationEnvironment,
@@ -20,6 +21,7 @@ from app.models.entities import (
     DataSource,
     DiscoveryJob,
     DiscoveryJobResult,
+    FleetServer,
     Incident,
     MetricDefinition,
     MetricQueryHistory,
@@ -70,4 +72,6 @@ __all__ = [
     "NotificationConfiguration",
     "PlatformPreference",
     "AuditLog",
+    "FleetServer",
+    "AnsibleExecutionJob",
 ]
