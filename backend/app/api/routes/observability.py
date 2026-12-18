@@ -258,7 +258,7 @@ def get_application_and_resource_logs(
     monitored = [r for r in resources if r.monitoring_configured]
     unmonitored = [r for r in resources if not r.monitoring_configured]
 
-    if not monitored:
+    if not monitored and mock_on:
         return {
             "status": "Diagnostic Logs Not Configured" if resources else "No Resources in Scope",
             "summary": {"total": 0, "info": 0, "warning": 0, "error": 0, "critical": 0, "avg_latency_ms": 0.0},
@@ -489,6 +489,59 @@ def get_application_and_resource_logs(
                 **guidance,
             })
 
+    # Include real Azure Activity Logs & Monitor Alerts when live Azure resources exist
+    if not mock_on:
+        res_map = {r.id: r for r in resources}
+        scope_res_ids = set(res_map.keys())
+        live_changes = (
+            db.query(ConfigurationChange)
+            .filter(ConfigurationChange.tenant_id == tid, ConfigurationChange.is_demo.is_(False))
+            .order_by(ConfigurationChange.detected_at.desc())
+            .limit(80)
+            .all()
+        )
+        for ch in live_changes:
+            if ch.resource_id and ch.resource_id not in scope_res_ids:
+                continue
+            r_obj = res_map.get(ch.resource_id)
+            lvl = "ERROR" if ch.is_unexpected else "INFO"
+            b_idx = bucket_count - 1
+            if ch.detected_at:
+                age_min = max(0.0, (now - ch.detected_at.replace(tzinfo=timezone.utc)).total_seconds() / 60.0)
+                b_idx = max(0, min(bucket_count - 1, bucket_count - 1 - int(age_min / step_min)))
+            if lvl == "INFO":
+                timeline[b_idx]["info"] += 1
+            else:
+                timeline[b_idx]["error"] += 1
+            guidance = _build_log_guidance(
+                ch.resource_name,
+                r_obj.resource_group if r_obj else "azure-portal",
+                r_obj.category if r_obj else "AZURE",
+                lvl,
+                ch.field_path,
+                500 if ch.is_unexpected else 200,
+                25.0,
+                f"{ch.change_type}: {ch.new_value or ch.field_path}",
+            )
+            log_items.append({
+                "id": str(ch.id),
+                "timestamp": ch.detected_at.isoformat(),
+                "level": lvl,
+                "resource_id": str(ch.resource_id) if ch.resource_id else "",
+                "resource_name": ch.resource_name,
+                "category": r_obj.category if r_obj else "AZURE",
+                "subscription_id": r_obj.subscription_id if r_obj else "",
+                "resource_group": r_obj.resource_group if r_obj else "",
+                "location": r_obj.location if r_obj else "global",
+                "operation": ch.field_path,
+                "status_code": 500 if ch.is_unexpected else 200,
+                "duration_ms": 25.0,
+                "message": f"Azure Portal Activity ({ch.change_type}) by {ch.changed_by or 'Azure'}: {ch.new_value or ch.field_path}",
+                "trace_id": str(ch.id)[:16],
+                "is_demo": False,
+                **guidance,
+            })
+
     if severity:
         sev_up = severity.upper()
         log_items = [x for x in log_items if x["level"] == sev_up]
@@ -503,7 +556,7 @@ def get_application_and_resource_logs(
     avg_lat = round(sum(x["duration_ms"] for x in log_items) / len(log_items), 1) if log_items else 0.0
 
     return {
-        "status": "ok" if log_items or all(r.is_demo for r in monitored) else "Diagnostic Logs Not Configured",
+        "status": "ok" if log_items or (monitored and all(r.is_demo for r in monitored)) else ("Diagnostic Logs Not Configured" if resources else "No Resources in Scope"),
         "summary": {
             "total": len(log_items),
             "info": sum(1 for x in log_items if x["level"] == "INFO"),

@@ -12,9 +12,11 @@ import jwt as pyjwt
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.azure.client import AzureClientFactory
+from app.azure.live_sync import sync_live_azure_intelligence
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.mock_state import set_mock_data_enabled
@@ -208,6 +210,7 @@ AZURE_PUBLIC_CLIENT_ID = "04b07795-8ddb-461a-bbee-02f9e1bf7b46"
 AZURE_ARM_SCOPES = "https://management.azure.com/user_impersonation offline_access openid profile"
 
 _OAUTH_LOCK = threading.Lock()
+_AZURE_SYNC_LOCK = threading.RLock()
 _OAUTH_PENDING_STATES: dict[str, dict] = {}
 _OAUTH_COMPLETED_HANDOFFS: dict[str, dict] = {}
 
@@ -220,6 +223,34 @@ def _prune_oauth_caches(now_ts: float) -> None:
 
 
 def _complete_azure_portal_login(
+    db: Session,
+    *,
+    method: str,
+    connection_name: str,
+    azure_tid: str,
+    client_id: str,
+    secret_plain: str,
+    email: Optional[str],
+    display_name_override: Optional[str],
+    role: Role,
+    auto_sync: bool,
+) -> dict:
+    with _AZURE_SYNC_LOCK:
+        return _complete_azure_portal_login_locked(
+            db,
+            method=method,
+            connection_name=connection_name,
+            azure_tid=azure_tid,
+            client_id=client_id,
+            secret_plain=secret_plain,
+            email=email,
+            display_name_override=display_name_override,
+            role=role,
+            auto_sync=auto_sync,
+        )
+
+
+def _complete_azure_portal_login_locked(
     db: Session,
     *,
     method: str,
@@ -281,6 +312,7 @@ def _complete_azure_portal_login(
         tenant.is_active = True
 
     set_mock_data_enabled(db, tenant.id, False)
+    set_mock_data_enabled(db, parse_uuid(DEFAULT_DEMO_TENANT_UUID, "tenant_id"), False)
 
     conn = (
         db.query(AzureConnection)
@@ -318,10 +350,12 @@ def _complete_azure_portal_login(
         conn.permissions_scope = validation.get("permissions_scope") or ["Reader"]
 
     synced_sub_ids: list[str] = []
+    seen_sub_ids: set[str] = set()
     for s in validation.get("subscriptions") or []:
-        sub_id = s.get("subscription_id")
-        if not sub_id:
+        sub_id = str(s.get("subscription_id") or "").strip()
+        if not sub_id or sub_id in seen_sub_ids:
             continue
+        seen_sub_ids.add(sub_id)
         synced_sub_ids.append(sub_id)
         existing_sub = (
             db.query(Subscription)
@@ -329,21 +363,30 @@ def _complete_azure_portal_login(
             .first()
         )
         if not existing_sub:
-            db.add(
-                Subscription(
-                    tenant_id=tenant.id,
-                    connection_id=conn.id,
-                    subscription_id=sub_id,
-                    display_name=s.get("display_name") or sub_id,
-                    azure_tenant_id=s.get("tenant_id") or resolved_azure_tid,
-                    state=s.get("state") or "Enabled",
-                    is_enabled=True,
-                    spending_limit=s.get("spending_limit"),
-                    tags=s.get("tags") or {},
-                    is_demo=False,
+            try:
+                with db.begin_nested():
+                    db.add(
+                        Subscription(
+                            tenant_id=tenant.id,
+                            connection_id=conn.id,
+                            subscription_id=sub_id,
+                            display_name=s.get("display_name") or sub_id,
+                            azure_tenant_id=s.get("tenant_id") or resolved_azure_tid,
+                            state=s.get("state") or "Enabled",
+                            is_enabled=True,
+                            spending_limit=s.get("spending_limit"),
+                            tags=s.get("tags") or {},
+                            is_demo=False,
+                        )
+                    )
+                    db.flush()
+            except IntegrityError:
+                existing_sub = (
+                    db.query(Subscription)
+                    .filter(Subscription.tenant_id == tenant.id, Subscription.subscription_id == sub_id)
+                    .first()
                 )
-            )
-        else:
+        if existing_sub:
             existing_sub.connection_id = conn.id
             existing_sub.display_name = s.get("display_name") or existing_sub.display_name
             existing_sub.state = s.get("state") or existing_sub.state
@@ -356,6 +399,7 @@ def _complete_azure_portal_login(
     sync_warnings: list[str] = []
 
     if auto_sync and synced_sub_ids:
+        seen_rgs: set[tuple[str, str]] = set()
         for sub_id in synced_sub_ids[:10]:
             sub_row = (
                 db.query(Subscription)
@@ -367,30 +411,39 @@ def _complete_azure_portal_login(
             try:
                 live_rgs = AzureClientFactory.list_resource_groups(conn, sub_id)
                 for rg in live_rgs:
+                    rg_name = str(rg.get("name") or "").strip()
+                    if not rg_name or (sub_id, rg_name.lower()) in seen_rgs:
+                        continue
+                    seen_rgs.add((sub_id, rg_name.lower()))
                     existing_rg = (
                         db.query(ResourceGroup)
                         .filter(
                             ResourceGroup.tenant_id == tenant.id,
                             ResourceGroup.azure_subscription_id == sub_id,
-                            ResourceGroup.name == rg["name"],
+                            ResourceGroup.name == rg_name,
                         )
                         .first()
                     )
                     if not existing_rg:
-                        db.add(
-                            ResourceGroup(
-                                tenant_id=tenant.id,
-                                subscription_id_fk=sub_row.id,
-                                azure_subscription_id=sub_id,
-                                name=rg["name"],
-                                azure_id=rg["azure_id"],
-                                location=rg["location"],
-                                resource_count=rg.get("resource_count", 0),
-                                is_enabled=True,
-                                tags=rg.get("tags", {}),
-                                is_demo=False,
-                            )
-                        )
+                        try:
+                            with db.begin_nested():
+                                db.add(
+                                    ResourceGroup(
+                                        tenant_id=tenant.id,
+                                        subscription_id_fk=sub_row.id,
+                                        azure_subscription_id=sub_id,
+                                        name=rg_name,
+                                        azure_id=rg["azure_id"],
+                                        location=rg["location"],
+                                        resource_count=rg.get("resource_count", 0),
+                                        is_enabled=True,
+                                        tags=rg.get("tags", {}),
+                                        is_demo=False,
+                                    )
+                                )
+                                db.flush()
+                        except IntegrityError:
+                            pass
                     rg_synced_count += 1
             except Exception as rg_exc:
                 sync_warnings.append(f"Resource groups ({sub_id}): {rg_exc}")
@@ -423,6 +476,17 @@ def _complete_azure_portal_login(
                 )
         except Exception as disc_exc:
             sync_warnings.append(f"Resource Graph discovery: {disc_exc}")
+
+        try:
+            intel = sync_live_azure_intelligence(
+                db,
+                tenant_id=tenant.id,
+                connection=conn,
+                subscription_ids=synced_sub_ids[:10],
+            )
+            sync_warnings.extend(intel.get("warnings") or [])
+        except Exception as intel_exc:
+            sync_warnings.append(f"Azure telemetry sync: {intel_exc}")
 
     email_norm = (email or "").strip().lower() or f"azure-user@{default_domain}"
     policy = get_tab_access_policy(db, tenant.id)
@@ -735,19 +799,16 @@ class AzureOAuthExchangeRequest(BaseModel):
     handoff_id: str
 
 
-@router.post("/azure-oauth/start")
-def start_same_tab_azure_oauth(payload: AzureOAuthStartRequest, request: Request):
-    """Build a same-tab Microsoft Entra ID Authorization Code + PKCE URL."""
-    authority_tenant = (payload.tenant_id or "").strip() or "common"
-    client_id = AZURE_PUBLIC_CLIENT_ID
-
-    raw_origin = (payload.frontend_origin or "").strip().rstrip("/")
-    frontend_origin = raw_origin if raw_origin.startswith(("http://", "https://")) else "http://127.0.0.1:5173"
-
-    port = request.url.port or 8001
-    # Microsoft Entra public client accepts http://localhost[:port] with no subpath.
-    redirect_uri = f"http://localhost:{port}"
-
+def _create_pkce_authorize_url(
+    *,
+    authority_tenant: str,
+    client_id: str,
+    redirect_uri: str,
+    frontend_origin: str,
+    login_hint: Optional[str] = None,
+    select_account: bool = True,
+    tenant_hop_done: bool = False,
+) -> tuple[str, str]:
     code_verifier = secrets.token_urlsafe(64)
     digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
     code_challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
@@ -762,6 +823,7 @@ def start_same_tab_azure_oauth(payload: AzureOAuthStartRequest, request: Request
             "client_id": client_id,
             "redirect_uri": redirect_uri,
             "frontend_origin": frontend_origin,
+            "tenant_hop_done": tenant_hop_done,
             "expires_at": now_ts + 600,
         }
 
@@ -774,19 +836,48 @@ def start_same_tab_azure_oauth(payload: AzureOAuthStartRequest, request: Request
         "state": state,
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
+        "instance_aware": "true",
     }
-    hint = (payload.login_hint or "").strip()
+    hint = (login_hint or "").strip()
     if hint:
         auth_params["login_hint"] = hint
-    else:
+    elif select_account:
         auth_params["prompt"] = "select_account"
 
     authorize_url = f"https://login.microsoftonline.com/{authority_tenant}/oauth2/v2.0/authorize?{urlencode(auth_params)}"
+    return authorize_url, state
+
+
+@router.post("/azure-oauth/start")
+def start_same_tab_azure_oauth(payload: AzureOAuthStartRequest, request: Request):
+    """Build a same-tab Microsoft Entra ID Authorization Code + PKCE URL."""
+    authority_tenant = (payload.tenant_id or "").strip() or "organizations"
+    client_id = AZURE_PUBLIC_CLIENT_ID
+
+    raw_origin = (payload.frontend_origin or "").strip().rstrip("/")
+    frontend_origin = raw_origin if raw_origin.startswith(("http://", "https://")) else "http://127.0.0.1:5173"
+
+    port = request.url.port or 8001
+    # Microsoft Entra public client accepts http://localhost[:port] with no subpath.
+    redirect_uri = f"http://localhost:{port}"
+
+    authorize_url, state = _create_pkce_authorize_url(
+        authority_tenant=authority_tenant,
+        client_id=client_id,
+        redirect_uri=redirect_uri,
+        frontend_origin=frontend_origin,
+        login_hint=payload.login_hint,
+        select_account=True,
+        tenant_hop_done=authority_tenant not in ("organizations", "common", "consumers"),
+    )
     return {
         "authorize_url": authorize_url,
         "state": state,
         "redirect_uri": redirect_uri,
     }
+
+
+MSA_WRAPPER_TENANT_ID = "f8cdef31-a31e-4b4a-93e4-5f571e91255a"
 
 
 def handle_azure_oauth_callback(
@@ -834,6 +925,71 @@ def handle_azure_oauth_callback(
             if resp.status_code >= 400 or "error" in data:
                 msg = data.get("error_description") or data.get("error") or f"Token exchange failed (HTTP {resp.status_code})"
                 return RedirectResponse(url=f"{frontend_origin}/login?az_error={quote_plus(msg)}", status_code=302)
+
+        # If Microsoft issued an MSA wrapper token (tid=f8cdef31-...) or generic /organizations token
+        # with 0 subscriptions visible, hop once in-tab directly to the user's actual Entra directory
+        # so ARM /subscriptions returns subscriptions owned by that directory.
+        access_tok = data.get("access_token")
+        if access_tok and not pending.get("tenant_hop_done"):
+            token_tid = ""
+            user_hint: Optional[str] = None
+            for jf in (data.get("id_token"), access_tok):
+                if not jf:
+                    continue
+                try:
+                    c = pyjwt.decode(jf, options={"verify_signature": False})
+                    token_tid = token_tid or str(c.get("tid") or "")
+                    user_hint = user_hint or c.get("preferred_username") or c.get("upn") or c.get("email") or c.get("unique_name")
+                except Exception:
+                    pass
+            try:
+                probe = AzureConnection(
+                    tenant_id=parse_uuid(DEFAULT_DEMO_TENANT_UUID, "tenant_id"),
+                    name="probe-hop",
+                    auth_method="portal_token",
+                    azure_tenant_id=token_tid or "auto",
+                    encrypted_client_secret=encrypt_secret(access_tok),
+                    is_demo=False,
+                )
+                init_val = AzureClientFactory.validate_connection(probe)
+                if not init_val.get("subscriptions") and init_val.get("tenants"):
+                    target_dir = next(
+                        (
+                            t.get("tenant_id")
+                            for t in init_val["tenants"]
+                            if t.get("tenant_id")
+                            and str(t.get("tenant_id")).lower() not in (token_tid.lower(), MSA_WRAPPER_TENANT_ID)
+                        ),
+                        None,
+                    )
+                    if target_dir and (token_tid.lower() == MSA_WRAPPER_TENANT_ID or authority_tenant in ("common", "organizations", "consumers")):
+                        # Verify first if refresh_token silently gives subscriptions; if not, redirect browser once to target_dir
+                        can_refresh_subs = False
+                        rt = data.get("refresh_token")
+                        if rt:
+                            try:
+                                with httpx.Client(timeout=10.0) as rclient:
+                                    rr = rclient.post(
+                                        f"https://login.microsoftonline.com/{target_dir}/oauth2/v2.0/token",
+                                        data={"grant_type": "refresh_token", "client_id": client_id, "refresh_token": rt, "scope": AZURE_ARM_SCOPES},
+                                    )
+                                    if rr.status_code == 200 and (rr.json() or {}).get("access_token"):
+                                        can_refresh_subs = True
+                            except Exception:
+                                can_refresh_subs = False
+                        if not can_refresh_subs:
+                            hop_url, _ = _create_pkce_authorize_url(
+                                authority_tenant=str(target_dir),
+                                client_id=client_id,
+                                redirect_uri=pending["redirect_uri"],
+                                frontend_origin=frontend_origin,
+                                login_hint=user_hint,
+                                select_account=False,
+                                tenant_hop_done=True,
+                            )
+                            return RedirectResponse(url=hop_url, status_code=302)
+            except Exception:
+                pass
 
         result = _finalize_entra_token_response(
             db,

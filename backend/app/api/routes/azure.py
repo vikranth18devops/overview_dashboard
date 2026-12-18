@@ -4,11 +4,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.routes.auth import _AZURE_SYNC_LOCK
+
 from app.azure.client import AzureClientFactory
+from app.azure.live_sync import sync_live_azure_intelligence
 from app.core.database import get_db
-from app.core.mock_state import is_mock_data_enabled
+from app.core.mock_state import is_mock_data_enabled, set_mock_data_enabled
 from app.core.scope_filter import get_disabled_scope, is_resource_enabled
 from app.core.security import (
     ADMIN_ROLES,
@@ -485,68 +489,91 @@ def sync_live_azure_tenant(
     conn.permissions_scope = validation.get("permissions_scope") or conn.permissions_scope
 
     synced_sub_ids: list[str] = []
-    for s in validation.get("subscriptions") or []:
-        sub_id = s.get("subscription_id")
-        if not sub_id:
-            continue
-        synced_sub_ids.append(sub_id)
-        existing_sub = (
-            db.query(Subscription)
-            .filter(Subscription.tenant_id == tid, Subscription.subscription_id == sub_id)
-            .first()
-        )
-        if not existing_sub:
-            db.add(
-                Subscription(
-                    tenant_id=tid,
-                    connection_id=conn.id,
-                    subscription_id=sub_id,
-                    display_name=s.get("display_name") or sub_id,
-                    azure_tenant_id=s.get("tenant_id") or conn.azure_tenant_id,
-                    state=s.get("state") or "Enabled",
-                    is_enabled=True,
-                    spending_limit=s.get("spending_limit"),
-                    tags=s.get("tags") or {},
-                    is_demo=False,
-                )
+    seen_sub_ids: set[str] = set()
+    with _AZURE_SYNC_LOCK:
+        for s in validation.get("subscriptions") or []:
+            sub_id = str(s.get("subscription_id") or "").strip()
+            if not sub_id or sub_id in seen_sub_ids:
+                continue
+            seen_sub_ids.add(sub_id)
+            synced_sub_ids.append(sub_id)
+            existing_sub = (
+                db.query(Subscription)
+                .filter(Subscription.tenant_id == tid, Subscription.subscription_id == sub_id)
+                .first()
             )
-        else:
-            existing_sub.display_name = s.get("display_name") or existing_sub.display_name
-            existing_sub.state = s.get("state") or existing_sub.state
-            existing_sub.is_enabled = True
-    db.flush()
+            if not existing_sub:
+                try:
+                    with db.begin_nested():
+                        db.add(
+                            Subscription(
+                                tenant_id=tid,
+                                connection_id=conn.id,
+                                subscription_id=sub_id,
+                                display_name=s.get("display_name") or sub_id,
+                                azure_tenant_id=s.get("tenant_id") or conn.azure_tenant_id,
+                                state=s.get("state") or "Enabled",
+                                is_enabled=True,
+                                spending_limit=s.get("spending_limit"),
+                                tags=s.get("tags") or {},
+                                is_demo=False,
+                            )
+                        )
+                        db.flush()
+                except IntegrityError:
+                    existing_sub = (
+                        db.query(Subscription)
+                        .filter(Subscription.tenant_id == tid, Subscription.subscription_id == sub_id)
+                        .first()
+                    )
+            if existing_sub:
+                existing_sub.connection_id = conn.id
+                existing_sub.display_name = s.get("display_name") or existing_sub.display_name
+                existing_sub.state = s.get("state") or existing_sub.state
+                existing_sub.is_enabled = True
+        db.flush()
 
     rg_count = 0
     resources_discovered = 0
     warnings: list[str] = []
 
     if synced_sub_ids:
+        seen_rgs: set[tuple[str, str]] = set()
         for sub_id in synced_sub_ids[:10]:
             sub_row = db.query(Subscription).filter(Subscription.tenant_id == tid, Subscription.subscription_id == sub_id).first()
             if not sub_row:
                 continue
             try:
                 for rg in AzureClientFactory.list_resource_groups(conn, sub_id):
+                    rg_name = str(rg.get("name") or "").strip()
+                    if not rg_name or (sub_id, rg_name.lower()) in seen_rgs:
+                        continue
+                    seen_rgs.add((sub_id, rg_name.lower()))
                     exists = (
                         db.query(ResourceGroup)
-                        .filter(ResourceGroup.tenant_id == tid, ResourceGroup.azure_subscription_id == sub_id, ResourceGroup.name == rg["name"])
+                        .filter(ResourceGroup.tenant_id == tid, ResourceGroup.azure_subscription_id == sub_id, ResourceGroup.name == rg_name)
                         .first()
                     )
                     if not exists:
-                        db.add(
-                            ResourceGroup(
-                                tenant_id=tid,
-                                subscription_id_fk=sub_row.id,
-                                azure_subscription_id=sub_id,
-                                name=rg["name"],
-                                azure_id=rg["azure_id"],
-                                location=rg["location"],
-                                resource_count=rg.get("resource_count", 0),
-                                is_enabled=True,
-                                tags=rg.get("tags", {}),
-                                is_demo=False,
-                            )
-                        )
+                        try:
+                            with db.begin_nested():
+                                db.add(
+                                    ResourceGroup(
+                                        tenant_id=tid,
+                                        subscription_id_fk=sub_row.id,
+                                        azure_subscription_id=sub_id,
+                                        name=rg_name,
+                                        azure_id=rg["azure_id"],
+                                        location=rg["location"],
+                                        resource_count=rg.get("resource_count", 0),
+                                        is_enabled=True,
+                                        tags=rg.get("tags", {}),
+                                        is_demo=False,
+                                    )
+                                )
+                                db.flush()
+                        except IntegrityError:
+                            pass
                     rg_count += 1
             except Exception as rg_exc:
                 warnings.append(f"Resource groups ({sub_id}): {rg_exc}")
@@ -574,6 +601,18 @@ def sync_live_azure_tenant(
                 )
         except Exception as disc_exc:
             warnings.append(f"Discovery: {disc_exc}")
+
+        set_mock_data_enabled(db, tid, False)
+        try:
+            intel = sync_live_azure_intelligence(
+                db,
+                tenant_id=tid,
+                connection=conn,
+                subscription_ids=synced_sub_ids[:10],
+            )
+            warnings.extend(intel.get("warnings") or [])
+        except Exception as intel_exc:
+            warnings.append(f"Azure telemetry sync: {intel_exc}")
 
     record_audit_log(
         db,

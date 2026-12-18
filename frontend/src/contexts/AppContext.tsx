@@ -390,7 +390,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const mockDataEnabled = mockDataInfo?.enabled ?? true;
+  const mockDataEnabled = mockDataInfo ? mockDataInfo.enabled : false;
   const isDemoMode = mockDataEnabled && (tenants.some((t) => t.id === tenantId && t.is_demo) || subscriptions.some((s) => s.is_demo));
   const locations = Array.from(new Set(resourceGroups.map((rg) => rg.location).filter(Boolean))).sort();
   const enabledTabs = user?.enabled_tabs ?? null;

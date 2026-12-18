@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.azure.client import AzureClientFactory
+from app.core.mock_state import is_mock_data_enabled
 from app.models.entities import (
     AlertEvent,
     Application,
@@ -118,14 +119,17 @@ def query_panel_telemetry(
     minutes = TIME_RANGE_MINUTES.get(time_range, 60)
 
     # Platform analytical data sources (Alerts, Security, SRE, Events)
+    mock_on = is_mock_data_enabled(db, tenant_id)
     if data_source == "platform_alerts":
         q = db.query(AlertEvent).filter(AlertEvent.tenant_id == tenant_id, AlertEvent.status != "Resolved")
+        if not mock_on:
+            q = q.filter(AlertEvent.is_demo.is_(False))
         if application_id:
             q = q.filter(AlertEvent.application_id == application_id)
         alerts = q.order_by(AlertEvent.triggered_at.desc()).limit(10).all()
         return {
             "status": "ok",
-            "is_demo": any(a.is_demo for a in alerts) or (resource.is_demo if resource else True),
+            "is_demo": any(a.is_demo for a in alerts),
             "metric_name": metric_name,
             "unit": "Count",
             "current": len(alerts),
@@ -145,6 +149,8 @@ def query_panel_telemetry(
 
     if data_source == "defender_security":
         q = db.query(SecurityFinding).filter(SecurityFinding.tenant_id == tenant_id, SecurityFinding.status == "Open")
+        if not mock_on:
+            q = q.filter(SecurityFinding.is_demo.is_(False))
         if application_id:
             q = q.filter(SecurityFinding.application_id == application_id)
         findings = q.all()
@@ -153,7 +159,7 @@ def query_panel_telemetry(
             counts[f.severity] = counts.get(f.severity, 0) + 1
         return {
             "status": "ok",
-            "is_demo": any(f.is_demo for f in findings) or (resource.is_demo if resource else True),
+            "is_demo": any(f.is_demo for f in findings),
             "metric_name": metric_name,
             "unit": "Count",
             "current": len(findings),
@@ -189,12 +195,14 @@ def query_panel_telemetry(
 
     if data_source == "platform_events":
         q = db.query(ConfigurationChange).filter(ConfigurationChange.tenant_id == tenant_id)
+        if not mock_on:
+            q = q.filter(ConfigurationChange.is_demo.is_(False))
         if application_id:
             q = q.filter(ConfigurationChange.application_id == application_id)
         changes = q.order_by(ConfigurationChange.detected_at.desc()).limit(8).all()
         return {
             "status": "ok",
-            "is_demo": any(c.is_demo for c in changes) or (resource.is_demo if resource else True),
+            "is_demo": any(c.is_demo for c in changes),
             "metric_name": metric_name,
             "unit": "Count",
             "current": len(changes),

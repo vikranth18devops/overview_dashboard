@@ -655,7 +655,11 @@ export function GlobalDashboardPage() {
                         Authenticate Another Tenant
                       </button>
                       <button
-                        onClick={() => setTenantId("11111111-1111-4111-8111-111111111111")}
+                        onClick={async () => {
+                          setTenantId("11111111-1111-4111-8111-111111111111");
+                          await api.post("/settings/mock-data", { enabled: true }).catch(() => {});
+                          await queryClient.invalidateQueries();
+                        }}
                         className="aaiop-btn-secondary px-3"
                       >
                         Switch to Demo Environment

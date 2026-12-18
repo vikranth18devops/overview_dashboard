@@ -395,3 +395,154 @@ def test_governance_finops_overall_and_scoped_data(client: TestClient):
     logs_loc = client.get("/api/monitoring/logs?location=eastus").json()
     assert logs_loc["status"] == "ok"
     assert all(item["location"] == "eastus" for item in logs_loc["items"])
+
+
+
+def test_azure_portal_auth_disables_mock_and_loads_live_data(client: TestClient, monkeypatch):
+    from app.azure.client import AzureClientFactory
+    import app.azure.live_sync as live_sync_mod
+
+    sub_id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    arm_vm_id = f"/subscriptions/{sub_id}/resourceGroups/rg-live-app/providers/Microsoft.Compute/virtualMachines/vm-live-01"
+    arm_sa_id = f"/subscriptions/{sub_id}/resourceGroups/rg-live-app/providers/Microsoft.Storage/storageAccounts/salive01"
+
+    class FakeCred:
+        def get_token(self, *args, **kwargs):
+            class Tok:
+                token = "fake-arm-token"
+            return Tok()
+
+    monkeypatch.setattr(AzureClientFactory, "build_credential", staticmethod(lambda conn: FakeCred()))
+    monkeypatch.setattr(
+        AzureClientFactory,
+        "validate_connection",
+        classmethod(
+            lambda cls, conn: {
+                "status": "connected",
+                "tenants": [{"tenant_id": "22222222-2222-4222-8222-222222222222", "display_name": "Contoso Live", "default_domain": "contosolive.onmicrosoft.com"}],
+                "subscriptions": [
+                    {"subscription_id": sub_id, "display_name": "Azure Production Live", "tenant_id": "22222222-2222-4222-8222-222222222222", "state": "Enabled"},
+                    {"subscription_id": sub_id, "display_name": "Azure Production Live", "tenant_id": "22222222-2222-4222-8222-222222222222", "state": "Enabled"},
+                ],
+                "permissions_scope": ["Reader"],
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        AzureClientFactory,
+        "list_resource_groups",
+        classmethod(
+            lambda cls, conn, sid: [
+                {"name": "rg-live-app", "azure_id": f"/subscriptions/{sub_id}/resourceGroups/rg-live-app", "location": "eastus", "tags": {}, "resource_count": 0}
+            ]
+        ),
+    )
+    monkeypatch.setattr(
+        AzureClientFactory,
+        "query_resource_graph",
+        classmethod(
+            lambda cls, conn, sids, rgs: [
+                {"id": arm_vm_id, "name": "vm-live-01", "type": "Microsoft.Compute/virtualMachines", "subscriptionId": sub_id, "resourceGroup": "rg-live-app", "location": "eastus", "tags": {}, "sku": {"name": "Standard_D2s_v3"}, "properties": {}},
+                {"id": arm_sa_id, "name": "salive01", "type": "Microsoft.Storage/storageAccounts", "subscriptionId": sub_id, "resourceGroup": "rg-live-app", "location": "eastus", "tags": {}, "sku": {"name": "Standard_LRS"}, "properties": {"allowBlobPublicAccess": True}},
+            ]
+        ),
+    )
+    monkeypatch.setattr(
+        AzureClientFactory,
+        "fetch_arm_resource_detail",
+        classmethod(
+            lambda cls, conn, sid, rid: {
+                "id": rid,
+                "name": rid.split("/")[-1],
+                "type": "Microsoft.Storage/storageAccounts" if "storageAccounts" in rid else "Microsoft.Compute/virtualMachines",
+                "location": "eastus",
+                "sku": {"name": "Standard_LRS"},
+                "properties": {"allowBlobPublicAccess": True} if "storageAccounts" in rid else {"vmId": "1"},
+                "tags": {},
+            }
+        ),
+    )
+
+    class FakeResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+            self.text = ""
+
+        def json(self):
+            return self._payload
+
+    class FakeHttpxClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, headers=None):
+            if "availabilityStatuses" in url:
+                return FakeResp(200, {"value": [{"id": f"{arm_vm_id}/providers/Microsoft.ResourceHealth/availabilityStatuses/current", "properties": {"availabilityState": "Available"}}]})
+            if "AlertsManagement/alerts" in url:
+                return FakeResp(200, {"value": [{"name": "Live CPU Alert", "properties": {"essentials": {"severity": "Sev1", "monitorCondition": "Fired", "targetResource": arm_vm_id}}}]})
+            if "eventtypes/management/values" in url:
+                return FakeResp(200, {"value": [{"resourceId": arm_vm_id, "operationName": {"localizedValue": "Restart Virtual Machine"}, "status": {"value": "Succeeded"}, "level": "Informational", "caller": "vikranth.devops18@gmail.com"}]})
+            if "Microsoft.Security/assessments" in url:
+                return FakeResp(200, {"value": [{"properties": {"displayName": "Enable disk encryption", "status": {"code": "Unhealthy"}, "metadata": {"severity": "High", "categories": ["Compute"]}, "resourceDetails": {"Id": arm_vm_id}}}]})
+            if "Microsoft.Web/certificates" in url:
+                return FakeResp(200, {"value": [{"id": arm_vm_id, "name": "api.live.cert", "properties": {"issuer": "DigiCert", "thumbprint": "ABC123", "expirationDate": "2027-01-01T00:00:00Z", "issueDate": "2026-01-01T00:00:00Z"}}]})
+            return FakeResp(200, {"value": []})
+
+        def post(self, url, headers=None, json=None):
+            if "Microsoft.CostManagement/query" in url:
+                return FakeResp(
+                    200,
+                    {
+                        "properties": {
+                            "columns": [{"name": "Cost"}, {"name": "UsageDate"}, {"name": "ResourceGroupName"}, {"name": "ServiceName"}, {"name": "Currency"}],
+                            "rows": [[42.5, 20261216, "rg-live-app", "Virtual Machines", "USD"]],
+                        }
+                    },
+                )
+            return FakeResp(200, {})
+
+    monkeypatch.setattr(live_sync_mod.httpx, "Client", FakeHttpxClient)
+
+    res = client.post(
+        "/api/auth/azure-login",
+        json={"auth_method": "portal_token", "access_token": "fake-arm-token", "email": "vikranth.devops18@gmail.com", "auto_sync": True},
+    )
+    assert res.status_code == 200
+    # Re-login / re-sync on same tenant must be idempotent without IntegrityError
+    res_again = client.post(
+        "/api/auth/azure-login",
+        json={"auth_method": "portal_token", "access_token": "fake-arm-token", "email": "vikranth.devops18@gmail.com", "auto_sync": True},
+    )
+    assert res_again.status_code == 200
+    body = res_again.json()
+    token = body["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    subs_res = client.get("/api/azure/subscriptions", headers=headers).json()["items"]
+    assert len(subs_res) == 1
+    assert subs_res[0]["subscription_id"] == sub_id
+
+    # Mock data must be OFF on both live tenant and demo tenant after successful auth
+    assert client.get("/api/settings/mock-data", headers=headers).json()["enabled"] is False
+    assert client.get("/api/settings/mock-data").json()["enabled"] is False
+
+    ov = client.get("/api/monitoring/overview", headers=headers).json()
+    assert ov["is_demo"] is False
+    assert ov["mock_data_enabled"] is False
+    assert ov["kpis"]["total_resources"] == 2
+    assert ov["kpis"]["active_alerts"] == 1
+    assert ov["kpis"]["open_security_findings"] == 2  # 1 Defender + 1 ARM allowBlobPublicAccess
+    assert ov["kpis"]["monthly_cost_run_rate_usd"] > 0
+
+    logs = client.get("/api/monitoring/logs", headers=headers).json()
+    assert logs["is_demo"] is False
+    assert logs["summary"]["total"] >= 1
+
+    # Re-enable mock data at end so any subsequent tests aren't affected
+    client.post("/api/settings/mock-data", json={"enabled": True})
